@@ -125,7 +125,52 @@ local function Layout(card)
     Restack()
 end
 
+-- While the eye countdown runs, input means you are looking at the screen:
+-- each second with a key press, mouse click, cursor move or walking adds
+-- 2 seconds back, never past 20. The click on Start itself does not count.
+local EYE_ADD, CURSOR_MOVE = 2, 30
+local watcher, touched, cursorX, cursorY
+local keysOK -- keys are watched only if they still reach the game
+
+local function Touched() touched = true end
+
+local function WatchInput(on)
+    if not watcher then
+        watcher = CreateFrame("Frame", nil, UIParent)
+        watcher:SetScript("OnKeyDown", Touched)
+        watcher:SetScript("OnEvent", Touched)
+        keysOK = watcher.SetPropagateKeyboardInput
+            and pcall(watcher.SetPropagateKeyboardInput, watcher, true) or false
+        watcher:Hide()
+    end
+    touched = false
+    if on then
+        cursorX, cursorY = GetCursorPosition()
+        if keysOK then watcher:EnableKeyboard(true) end
+        -- pcall: an event this client does not know must not stop the countdown
+        pcall(watcher.RegisterEvent, watcher, "GLOBAL_MOUSE_DOWN")
+        pcall(watcher.RegisterEvent, watcher, "PLAYER_STARTED_MOVING")
+        watcher:Show()
+    else
+        pcall(watcher.UnregisterEvent, watcher, "GLOBAL_MOUSE_DOWN")
+        pcall(watcher.UnregisterEvent, watcher, "PLAYER_STARTED_MOVING")
+        watcher:EnableKeyboard(false)
+        watcher:Hide()
+    end
+end
+
+-- true once per second at most: was there any input since the last check?
+local function InputSinceLastSecond()
+    local x, y = GetCursorPosition()
+    local moved = math.abs(x - cursorX) + math.abs(y - cursorY) > CURSOR_MOVE
+    cursorX, cursorY = x, y
+    local any = touched or moved
+    touched = false
+    return any
+end
+
 local function Close(card)
+    if card.countdown then WatchInput(false) end
     card.countdown = nil
     card:Hide()
     for i, k in ipairs(order) do
@@ -143,9 +188,14 @@ end
 -- The eye card counts its 20 seconds down on the main button.
 local function CountDown(card, token)
     if card.countdown ~= token or not card:IsShown() then return end
+    if InputSinceLastSecond() then
+        card.remaining = math.min(EYE_SECONDS, card.remaining + EYE_ADD)
+        card.primary:SetText(("Look away... %d (+%d)"):format(card.remaining, EYE_ADD))
+        C_Timer.After(1, function() CountDown(card, token) end)
+        return
+    end
     card.remaining = card.remaining - 1
     if card.remaining <= 0 then
-        card.countdown = nil
         FinishEye(card)
         return
     end
@@ -160,6 +210,9 @@ local function Primary(card)
         card.remaining = EYE_SECONDS
         card.primary:SetText(("Look away... %d"):format(card.remaining))
         card.primary:Disable()
+        card.why:SetText("Touching the keyboard or mouse adds 2 seconds.")
+        Layout(card)
+        WatchInput(true)
         local token = card.countdown
         C_Timer.After(1, function() CountDown(card, token) end)
     else

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- During the 20-second eye countdown, touching the keyboard or mouse (or
+  walking) adds 2 seconds back, never past 20: you were looking at the
+  screen. Counted at most once a second.
 - Going AFK restarts the eye timer right away (the game flags you AFK after
   5 minutes without input, so your eyes had their rest) and closes an open
   eye card. Squat timers still only pause.

@@ -162,6 +162,8 @@ function mock.NewSession(opts)
     function FrameMethods:RegisterUnitEvent(e) self._events[e] = true end
     function FrameMethods:UnregisterEvent(e) self._events[e] = nil end
     function FrameMethods:EnableMouse() end
+    function FrameMethods:EnableKeyboard(v) self._keyboard = v end
+    function FrameMethods:SetPropagateKeyboardInput(v) self._propagate = v end
     function FrameMethods:SetMovable() end
     function FrameMethods:RegisterForDrag() end
     function FrameMethods:SetClampedToScreen() end
@@ -257,7 +259,15 @@ function mock.NewSession(opts)
     env.UIParent = env.CreateFrame("Frame", "UIParent")
     env.UISpecialFrames = {}
     env.Minimap = env.CreateFrame("Frame", "Minimap", env.UIParent)
-    env.GetCursorPosition = function() return 0, 0 end
+    S.cursor = { 0, 0 }
+    env.GetCursorPosition = function() return S.cursor[1], S.cursor[2] end
+    function S.SetCursor(x, y) S.cursor = { x, y } end
+    -- a key press reaches every shown frame that takes keys
+    function S.Key(key)
+        for _, f in ipairs(S.frames) do
+            if f._keyboard and f:IsVisible() and f._scripts.OnKeyDown then f._scripts.OnKeyDown(f, key) end
+        end
+    end
     env.GameTooltip = env.CreateFrame("Frame", "GameTooltip", env.UIParent)
     env.GameTooltip:Hide()
     env.GameTooltip._kindMethods.SetOwner = function(self, owner) self._owner = owner; self._lines = {} end
