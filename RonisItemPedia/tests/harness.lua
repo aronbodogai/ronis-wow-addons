@@ -141,8 +141,8 @@ local ALLOWED = {
     GetContainerItemLink = true, GetSpellInfo = true, IsPlayerSpell = true, IsSpellKnown = true,
     GetCoinTextureString = true, ChatEdit_InsertLink = true, GetItemQualityColor = true,
     IsQuestFlaggedCompleted = true,
-    ItemRefTooltip = true, Auctionator = true, QuestieLoader = true, Questie = true, QuestDB = true,
-    LibStub = true, MinimapButtonFrame = true,
+    ItemRefTooltip = true, Auctionator = true, QuestieLoader = true, Questie = true, QuestDB = true, ItemDB = true,
+    LibStub = true, MinimapButtonFrame = true, TSM_API = true,
     bit = true, -- the client's Lua library, not an API function
 }
 for q = 0, 7 do ALLOWED["ITEM_QUALITY" .. q .. "_DESC"] = true end

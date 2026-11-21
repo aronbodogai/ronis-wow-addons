@@ -263,4 +263,302 @@ return function(T)
         S.Advance(1)
         T.ok((B.results[1][8] or 0) >= (B.results[2][8] or 0), "highest DPS first")
     end)
+
+    ---------------------------------------------------------------------------
+    -- Auction prices from other addons
+    ---------------------------------------------------------------------------
+    local LINEN, SILK, RUNECLOTH, REAPER = 2589, 4306, 14047, 12784
+
+    -- Auctionator's API (Auctionator.API.v1) answering from `prices`
+    local function FakeAuctionator(prices)
+        local callbacks = {}
+        local api = {
+            GetAuctionPriceByItemID = function(caller, id)
+                assert(caller == "RonisItemPedia", "Auctionator needs the caller's addon name")
+                assert(type(id) == "number", "item ID is a number")
+                return prices[id]
+            end,
+            RegisterForDBUpdate = function(caller, fn) callbacks[#callbacks + 1] = fn end,
+        }
+        return { API = { v1 = api } }, function()
+            for _, fn in ipairs(callbacks) do fn() end
+        end
+    end
+
+    local function SortOptions(S, B)
+        B.sortDrop._scripts.OnClick(B.sortDrop)
+        local out = {}
+        for _, row in ipairs(S.env.RonisItemPediaPopup.rows) do
+            if row._shown then out[#out + 1] = row.text._text end
+        end
+        S.env.RonisItemPediaPopup:Hide()
+        return table.concat(out, ",")
+    end
+
+    T.test("auction price: not offered without Auctionator or TSM", function()
+        local S = T.Login(nil, { RonisItemPediaDB = { browse = { priceMin = "1", sort = "price" } } })
+        local B = T.Browse(S)
+        T.ok(not T.Shown(S, "price"), "no price boxes")
+        T.ok(not T.Shown(S, "priced"), "no 'has a price' check")
+        T.ok(not SortOptions(S, B):find("AH price"), "no price sort")
+        T.eq(#T.List(S), 200, "saved price filter is ignored")
+        T.eq(B.sortDrop.text._text, "Item level", "sort falls back to item level")
+    end)
+
+    T.test("auction price: range, 'has a price' and sort with Auctionator", function()
+        local A = FakeAuctionator({ [LINEN] = 1500, [SILK] = 12000, [RUNECLOTH] = 25000, [REAPER] = 5000000 })
+        local S = T.Login({ globals = { Auctionator = A } })
+        local B = T.Browse(S)
+        T.ok(T.Shown(S, "price") and T.Shown(S, "priced"), "price fields shown")
+        T.ok(SortOptions(S, B):find("AH price"), "price sort offered")
+
+        T.eq(B.Copper("2.5"), 25000, "gold with decimals")
+        T.eq(B.Copper("1g50s"), 15000, "gold and silver")
+        T.eq(B.Copper("75s"), 7500, "silver")
+        T.eq(B.Copper("1g 5c"), 10005, "spaces")
+        T.eq(B.Copper("abc"), nil, "not a price")
+        T.eq(B.Copper("5x"), nil, "unknown unit")
+
+        T.Set(S, "price", "1")
+        T.eq(T.Count(S), "3 matches", "1 gold or more")
+        T.ok(not T.Has(S, "item:" .. LINEN), "Linen Cloth (15s) is cheaper")
+        T.Set(S, "price", "2g50s", "max")
+        T.eq(T.Count(S), "2 matches", "1 to 2.5 gold, both ends included")
+        T.ok(T.Has(S, "item:" .. SILK) and T.Has(S, "item:" .. RUNECLOTH), "Silk and Runecloth")
+
+        T.Set(S, "price", "")
+        T.Set(S, "price", "", "max")
+        T.Check(S, "priced")
+        T.eq(T.Count(S), "4 matches", "every item with a price")
+        T.Pick(S, B.sortDrop, "AH price")
+        T.eq(table.concat(T.List(S), ","), "item:12784,item:14047,item:4306,item:2589", "dearest first")
+        B.dir:Click()
+        S.Advance(1)
+        T.eq(table.concat(T.List(S), ","), "item:2589,item:4306,item:14047,item:12784", "cheapest first")
+        T.Check(S, "priced") -- off: items without a price follow, in either direction
+        local list = T.List(S)
+        T.eq(table.concat({ list[1], list[2], list[3], list[4] }, ","), "item:2589,item:4306,item:14047,item:12784",
+            "priced items before unpriced ones")
+    end)
+
+    T.test("auction price: TSM fills gaps, new scans refresh the list", function()
+        local aPrices = { [LINEN] = 1500 }
+        local tsmPrices = { [LINEN] = 9999, [SILK] = 12000 }
+        local A, scanned = FakeAuctionator(aPrices)
+        local TSM = {
+            GetCustomPriceValue = function(source, itemString)
+                assert(source == "dbmarket", "market value")
+                return tsmPrices[tonumber(itemString:match("^i:(%d+)$"))]
+            end,
+        }
+        local S = T.Login({ globals = { Auctionator = A, TSM_API = TSM } })
+        local B = T.Browse(S)
+        T.Check(S, "priced")
+        T.eq(T.Count(S), "2 matches", "Auctionator's item and TSM's")
+        T.eq(B.Price(Record(S, LINEN)), 1500, "Auctionator comes first")
+        T.eq(B.Price(Record(S, SILK)), 12000, "TSM when Auctionator has no price")
+
+        aPrices[RUNECLOTH] = 25000
+        scanned() -- Auctionator finished a scan
+        S.Advance(1)
+        T.eq(T.Count(S), "3 matches", "Auctionator scan shows up")
+
+        tsmPrices[REAPER] = 5000000
+        S.Fire("AUCTION_HOUSE_CLOSED")
+        S.Advance(1)
+        T.eq(T.Count(S), "4 matches", "closing the auction house rereads prices")
+    end)
+    ---------------------------------------------------------------------------
+    -- Boosts: consumables and enchants for a class and level
+    ---------------------------------------------------------------------------
+    local function Pick(picks, label)
+        for _, pk in ipairs(picks) do
+            if pk.fam.label == label then return pk end
+        end
+    end
+    local function Ids(list)
+        local out = {}
+        for i, r in ipairs(list) do out[i] = r[1] end
+        return table.concat(out, ",")
+    end
+    local function Sections(S)
+        local out = {}
+        for _, s in ipairs(S.ns.UI.sections) do
+            if s._shown then out[#out + 1] = s end
+        end
+        return out
+    end
+    local function FindSection(S, prefix)
+        for _, s in ipairs(Sections(S)) do
+            if (s.title._text or ""):sub(1, #prefix) == prefix then return s end
+        end
+    end
+    local function SectionText(s)
+        local t = {}
+        for _, fs in ipairs(s.texts) do
+            if fs._shown then t[#t + 1] = fs._text or "" end
+        end
+        return table.concat(t, "\n")
+    end
+
+    T.test("data: poisons, armor elixirs, Well Fed food and stone weapon types", function()
+        local S = T.Login()
+        local poison = Record(S, 6947) -- Instant Poison
+        T.ok(poison[7] % 64 >= 32, "poison is a temporary weapon enchant")
+        local defense = Record(S, 13445) -- Elixir of Superior Defense
+        T.eq(table.concat(defense[12], ","), "50,450", "450 armor")
+        local dumplings = Record(S, 20452) -- Smoked Desert Dumplings
+        T.eq(table.concat(dumplings[12], ","), "4,20", "Well Fed: 20 strength")
+        T.ok(Record(S, 2862)[9] ~= Record(S, 3239)[9], "sharpening stones and weightstones take other weapons")
+    end)
+
+    T.test("boosts: a level 34 warrior gets the best kit and stones, cheaper ones and the next", function()
+        local S = T.Login({ class = "WARRIOR", level = 34 })
+        local Bo = S.ns.Boosts
+        local picks = Bo:Picks(Bo:Context(""))
+        local kit = Pick(picks, "Armor Kit")
+        T.ok(kit, "armor kits")
+        T.eq(kit.best[1], 8173, "Thick Armor Kit (level 30)")
+        T.eq(Ids(kit.alts), "4265,2313,2304", "Heavy, Medium and Light are the cheaper ones")
+        T.eq(kit.nextUp[1], 15564, "Rugged Armor Kit comes at 40")
+        local stone = Pick(picks, "Sharpening Stone")
+        T.eq(stone.best[1], 7964, "Solid Sharpening Stone")
+        T.eq(stone.nextUp[1], 12404, "Dense Sharpening Stone next")
+        T.eq(Pick(picks, "Weightstone").best[1], 7965, "Solid Weightstone for maces")
+        T.ok(not Pick(picks, "Wizard Oil"), "no wizard oil for a warrior")
+        T.ok(not Pick(picks, "Mana potions"), "no mana potions for a warrior")
+        T.ok(Pick(picks, "Healing potions"), "healing potions")
+        T.ok(not Pick(picks, "Bandages"), "no bandages without First Aid")
+        T.ok(not Pick(picks, "Instant Poison"), "poisons are for rogues")
+    end)
+
+    T.test("boosts: another class and level from the search box", function()
+        local S = T.Login({ class = "WARRIOR", level = 34 })
+        local Bo = S.ns.Boosts
+        local ctx = Bo:Context("mage 40 oil")
+        T.eq(ctx.class, "MAGE", "class word")
+        T.eq(ctx.level, 40, "level number")
+        T.eq(ctx.text, "oil", "the rest narrows the list")
+        local picks = Bo:Picks(ctx)
+        T.eq(Pick(picks, "Wizard Oil").best[1], 20750, "Wizard Oil at 40")
+        T.eq(Pick(picks, "Mana Oil").best[1], 20747, "Lesser Mana Oil at 40")
+        T.ok(not Pick(picks, "Sharpening Stone"), "no stones for a mage")
+        T.ok(not Pick(picks, "Armor Kit"), "only oils")
+        local rogue = Bo:Picks(Bo:Context("rogue 50"))
+        local instant = Pick(rogue, "Instant Poison")
+        T.eq(instant.best[1], 8926, "Instant Poison IV at 50")
+        T.eq(instant.nextUp[1], 8927, "Instant Poison V next")
+        T.ok(Pick(rogue, "Bandages"), "another class: professions are not checked")
+    end)
+
+    T.test("boosts tab: best picks, the boosts page and alternatives with prices", function()
+        local A = FakeAuctionator({ [8173] = 4500, [4265] = 1800, [2313] = 600, [2304] = 150, [15564] = 20000 })
+        local S = T.Login({ class = "WARRIOR", level = 34, globals = { Auctionator = A } })
+        S.Slash("/pedia", "boosts")
+        S.Advance(1)
+        local UI = S.ns.UI
+        T.eq(S.env.RonisItemPediaDB.tab, "Boosts", "Boosts tab")
+        T.eq(UI.stack[UI.pos], "boosts:", "boosts page open")
+        T.ok(T.Has(S, "item:8173"), "Thick Armor Kit in the list")
+        T.ok(not T.Has(S, "item:4265"), "only the best of each family")
+        T.eq(UI.hdrName._text, "Boosts for a level 34 Warrior", "page title")
+        local armor = FindSection(S, "Armor (")
+        T.ok(armor, "armor section")
+        local text = SectionText(armor)
+        T.ok(text:find("Armor Kit", 1, true), "armor kit row")
+        T.ok(text:find("45s", 1, true), "Thick Armor Kit price")
+        T.ok(text:find("18s", 1, true), "Heavy Armor Kit price beside it")
+        T.ok(text:find("Lv 40", 1, true), "next one at level 40")
+        T.ok(FindSection(S, "Weapon ("), "weapon section")
+
+        S.Type(UI.search, "mage 40")
+        S.Advance(1)
+        T.eq(UI.hdrName._text, "Boosts for a level 40 Mage", "search box picks class and level")
+        T.ok(T.Has(S, "item:20750"), "Wizard Oil listed for a level 40 mage")
+
+        S.ns.Open("item:4265")
+        local alt = FindSection(S, "Alternatives: Armor Kit (")
+        T.ok(alt, "alternatives on the Heavy Armor Kit page")
+        local rows = SectionText(alt)
+        T.ok(rows:find("Thick Armor Kit", 1, true) and rows:find("best for you", 1, true), "best one marked")
+        T.ok(rows:find("1.5g", 1, true) or rows:find("2.0g", 1, true), "Rugged Armor Kit price")
+        T.ok(rows:find("Lv 40", 1, true), "required level shown")
+        S.ns.UI:Back()
+        T.eq(UI.stack[UI.pos], "boosts:", "back to the boosts page")
+    end)
+
+    T.test("boosts: enchants with their reagent cost", function()
+        local S0 = T.Login()
+        local idx = S0.ns.bySpell[7418]
+        local reagents = S0.ns.Recipe(idx).reagents
+        local prices, want = {}, 0
+        for i, rg in ipairs(reagents) do
+            prices[rg[1]] = 100 * i
+            want = want + 100 * i * rg[2]
+        end
+        local S = T.Login({ globals = { Auctionator = FakeAuctionator(prices) } })
+        local Bo = S.ns.Boosts
+        local fam, rec = Bo:FamilyOf("spell:7418")
+        T.eq(fam.label, "Wrist - Stamina", "formula family")
+        T.ok(#fam.members >= 3, "several stamina bracer enchants")
+        local cost, complete = Bo:Cost(rec)
+        T.eq(cost, want, "reagent cost")
+        T.ok(complete, "every reagent has a price")
+        S.ns.Open("spell:7418")
+        local alt = FindSection(S, "Alternatives: Wrist - Stamina")
+        T.ok(alt, "alternatives on the formula page")
+        T.ok(SectionText(alt):find("mats", 1, true), "reagent cost shown")
+    end)
+    ---------------------------------------------------------------------------
+    -- Map button
+    ---------------------------------------------------------------------------
+    -- A world map with a 1000 x 600 canvas showing mapID
+    local function FakeWorldMap(S)
+        local wm = S.env.CreateFrame("Frame", "WorldMapFrame", S.env.UIParent)
+        local canvas = S.env.CreateFrame("Frame", nil, wm)
+        canvas:SetSize(1000, 600)
+        wm.ScrollContainer = { Child = canvas }
+        function wm:GetMapID() return self.mapID end
+        function wm:OnMapChanged() end
+        function wm:SetMapID(id)
+            self.mapID = id
+            self:OnMapChanged()
+        end
+        S.env.WorldMapFrame = wm
+        return wm, canvas
+    end
+
+    T.test("map button: a marker on the world map at the nearest spawn", function()
+        local S = T.Login()
+        local wm, canvas = FakeWorldMap(S)
+        wm:Show()
+        wm:SetMapID(1429)
+        local row = { kind = "npc", id = 1, name = "Tester Vendor", mapID = 1453, x = 50, y = 25, zone = "Stormwind City" }
+        S.ns.ShowOnMap(row)
+        S.Advance(1)
+        T.eq(wm:GetMapID(), 1453, "open map switched to the zone")
+        local m = S.env.RonisItemPediaMapMarker
+        T.ok(m and m._shown, "marker shown")
+        T.eq(m:GetParent(), canvas, "on the map canvas")
+        T.eq(m._alpha, 1, "visible on this map")
+        local p = m._points[1]
+        T.eq(p[1], "BOTTOM", "pin tip at the spot")
+        T.eq(p[4], 500, "50% across a 1000 wide map")
+        T.eq(p[5], -150, "25% down a 600 high map")
+        wm:SetMapID(1429)
+        S.Advance(1)
+        T.eq(m._alpha, 0, "hidden on other maps")
+        wm:SetMapID(1453)
+        S.Advance(1)
+        T.eq(m._alpha, 1, "back on its own map")
+        m._scripts.OnClick(m)
+        T.ok(not m._shown, "a click removes it")
+
+        S.inCombat = true
+        wm:Hide()
+        S.ns.ShowOnMap(row)
+        S.Advance(1)
+        T.ok(m._shown, "marked in combat too, for when the map opens")
+        T.ok(not wm._shown, "the map is not opened in combat")
+    end)
 end

@@ -55,6 +55,7 @@ function mock.NewSession(opts)
     end })
     env._G = env
     for k, v in pairs(opts.saved or {}) do env[k] = v end
+    for k, v in pairs(opts.globals or {}) do env[k] = v end -- other addons (Auctionator, TSM_API)
 
     -------------------------------------------------------------------------
     -- Time, timers, events
@@ -327,6 +328,7 @@ function mock.NewSession(opts)
         end
     end
     env.SetItemRef = function() end
+    env.InCombatLockdown = function() return S.inCombat or false end
     env.HandleModifiedItemClick = function() end
     env.IsAltKeyDown = function() return false end
     env.IsModifiedClick = function() return false end

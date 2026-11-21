@@ -20,12 +20,22 @@ A Factoriopedia-style item window.
   slots, skill for recipes and enchants, "used by" a profession for trade
   goods, restores health / mana / buffs for consumables, chance on hit, Use:,
   Equip: and set items for gear, and up to three stats with a minimum
-  (spell damage counts spell power too). **Usable by me** checks class, race,
+  (spell damage counts spell power too). With Auctionator or TradeSkillMaster
+  loaded there is also an auction price range and sort (Auctionator's last
+  scan first, then TSM's `dbmarket`); without them the price filter is
+  hidden. **Usable by me** checks class, race,
   armor and weapon types, profession ranks and reputation; **My level or
   lower** the required level. Sort by item level, required level, quality,
   name, DPS, armor, skill or the first stat; filters are saved.
   Enchanting formulas open their own page (reagents, where to learn it,
   description).
+- **Boosts** (`/pedia boosts`): useful consumables and enchants for your
+  class and level (weapon stones and oils, armor kits, enchants, elixirs and
+  flasks, scrolls, buff food, potions, healing and mana). Items of the same
+  kind form a family; each row shows the best member you can use, up to
+  three cheaper weaker ones (AH price, or reagent cost for enchants) and the
+  next upgrade. The search box picks another level or class ("mage 40").
+  Item and formula pages list the family under **Alternatives**.
 - Right: header, then sections:
   - **Created by**: every recipe that makes the item (reagents -> product), with
     skill levels and where to learn it (recipe item and its vendor, or the nearest trainers)
@@ -34,8 +44,9 @@ A Factoriopedia-style item window.
   - **Required for quests**: quests needing the item, with level, zone, giver and map button
   - **Dropped by**: NPCs with rank, level, zone, distance and drop chance (when known)
   - **Contained in**, **Gathered from**, **Sold by** (nearest first), **Quest reward**
-  - Map button on NPC/object rows: Questie pins every spawn and the world
-    map opens on the nearest one
+  - Map button on NPC/object rows: the world map opens on the nearest spawn
+    with our own pin on it (hover for coordinates, click to remove); Questie
+    pins every spawn too when loaded
   - **Properties** (quality, type, ilvl, stack size, vendor price, Auctionator
     price, how many you own) and the full tooltip **Description**
 - Every icon is clickable; back/forward buttons (or mouse buttons 4/5) walk
@@ -58,6 +69,7 @@ Data sources:
   items in the tests. The browser builds its records the first time it opens.
 
 Commands: `/pedia` toggles, `/pedia browse` opens the item browser,
+`/pedia boosts` the Boosts page,
 `/pedia <item link | id | name>` opens an item, `/pedia reset` recenters the window.
 
 Regenerating recipes after a game patch:

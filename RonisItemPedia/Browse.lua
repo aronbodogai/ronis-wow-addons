@@ -241,10 +241,12 @@ local function Usable(r, p)
         if cm > 0 and p.classID > 0 and not Has(cm, 2 ^ (p.classID - 1)) then return false end
         if rm < 0 then rm = rm + 4294967296 end
         if rm > 0 and p.raceID > 0 and p.raceID <= 32 and not Has(rm, 2 ^ (p.raceID - 1)) then return false end
+        -- anySkill: planning for another class or level (Boosts), so the
+        -- character's own professions and reputation do not count
         local skill = req[3] or 0
-        if skill > 0 and SkillRank(p, skill) < math.max(1, req[4] or 0) then return false end
+        if skill > 0 and not p.anySkill and SkillRank(p, skill) < math.max(1, req[4] or 0) then return false end
         local faction = req[5] or 0
-        if faction > 0 then
+        if faction > 0 and not p.anySkill then
             local s = Standing(faction)
             if s and s < (req[6] or 0) then return false end
         end
@@ -322,6 +324,77 @@ local function UsedBy(id, prof)
 end
 
 ---------------------------------------------------------------------------
+-- Auction house prices from other addons: Auctionator's last scan first,
+-- then TradeSkillMaster's market value. Without either addon the price
+-- filter and sort are not offered.
+---------------------------------------------------------------------------
+local function AuctionatorAPI()
+    local api = Auctionator and Auctionator.API and Auctionator.API.v1
+    return api and api.GetAuctionPriceByItemID and api or nil
+end
+
+local function TSMAPI()
+    return TSM_API and TSM_API.GetCustomPriceValue and TSM_API or nil
+end
+
+-- "Auctionator", "TSM", "Auctionator, TSM", or nil when neither is loaded
+function B.PriceSources()
+    local a, t = AuctionatorAPI(), TSMAPI()
+    if a and t then return "Auctionator, TSM" end
+    return (a and "Auctionator") or (t and "TSM") or nil
+end
+
+-- [itemID] = copper, or false for no price; cleared when prices change
+local prices = {}
+
+local function Price(r)
+    if r.spell then return nil end
+    local id = r[ID]
+    local v = prices[id]
+    if v == nil then
+        v = false
+        local api = AuctionatorAPI()
+        if api then
+            local ok, p = pcall(api.GetAuctionPriceByItemID, ADDON, id)
+            if ok and type(p) == "number" and p > 0 then v = p end
+        end
+        local tsm = not v and TSMAPI()
+        if tsm then
+            local ok, p = pcall(tsm.GetCustomPriceValue, "dbmarket", "i:" .. id)
+            if ok and type(p) == "number" and p > 0 then v = p end
+        end
+        prices[id] = v
+    end
+    return v or nil
+end
+B.Price = Price
+
+-- New scan data: forget the cached prices and redo the list if it uses them.
+function B:PricesChanged()
+    prices = {}
+    local st = ns.db and ns.db.browse
+    if st and (st.priceMin or st.priceMax or st.priced or st.sort == "price") then self:Changed() end
+end
+
+-- "12", "2.5" (gold), "1g50s", "75s" or "20c" to copper; nil if not a price
+local function Copper(text)
+    if not text then return nil end
+    text = text:lower():gsub("%s", "")
+    local gold = tonumber(text)
+    if gold then return math.floor(gold * 10000 + 0.5) end
+    local total, parts = 0, 0
+    for n, unit in text:gmatch("([%d%.]+)([gsc])") do
+        local v = tonumber(n)
+        if not v then return nil end
+        total = total + v * (unit == "g" and 10000 or unit == "s" and 100 or 1)
+        parts = parts + 1
+    end
+    if parts == 0 or text:gsub("[%d%.]+[gsc]", "") ~= "" then return nil end
+    return math.floor(total + 0.5)
+end
+B.Copper = Copper
+
+---------------------------------------------------------------------------
 -- Filter state (saved in RonisItemPediaDB.browse)
 ---------------------------------------------------------------------------
 local SORTS = {
@@ -329,6 +402,8 @@ local SORTS = {
     { key = "req",     label = "Required level", get = function(r) return N(r, REQ) end },
     { key = "quality", label = "Quality",        get = Quality },
     { key = "name",    label = "Name",           asc = true },
+    -- items without a price go last either way
+    { key = "price",   label = "AH price",       get = function(r) return Price(r) or 0 end, zeroLast = true, price = true },
     { key = "dps",     label = "DPS",            get = function(r) return N(r, V1) end, cats = { weapon = true, projectile = true } },
     { key = "speed",   label = "Speed",          get = function(r) return N(r, V2) end, cats = { weapon = true } },
     { key = "maxdmg",  label = "Max. damage",    get = function(r) return N(r, V4) end, cats = { weapon = true } },
@@ -393,6 +468,8 @@ function B:Matches(st, query)
     local dmgMin, dmgMax = Num(st.dmgMin), Num(st.dmgMax)
     local armor, slots = Num(st.armor), Num(st.slots)
     local sub, slot, prof = st.sub, st.slot, Num(st.prof)
+    local priceMin, priceMax = Copper(st.priceMin), Copper(st.priceMax)
+    local usePrice = (priceMin or priceMax or st.priced) and B.PriceSources() ~= nil
     local need = {}
     for _, flag in ipairs({ "proc", "use", "equip", "set", "heals", "mana", "buff" }) do
         if st[flag] and B.FieldShown(flag, key) then need[#need + 1] = F[flag:upper()] end
@@ -466,6 +543,11 @@ function B:Matches(st, query)
         end
         if st.tradable and not r.spell and not ns.IsTradable(id) then return false end
         if st.crafted and not r.spell and not ns.madeBy[id] then return false end
+        -- last: asking the price addon is the slowest check
+        if usePrice then
+            local v = Price(r)
+            if not v or not InRange(v, priceMin, priceMax) then return false end
+        end
         return true
     end
 end
@@ -480,7 +562,8 @@ function B:Run(query)
 
     local sort = SORT[st.sort] or SORT.ilvl
     if sort.cats and not sort.cats[st.cat] then sort = SORT.ilvl end
-    local get = sort.get
+    if sort.price and not B.PriceSources() then sort = SORT.ilvl end
+    local get, zeroLast = sort.get, sort.zeroLast
     if sort.stat then
         local first = st.stats[1] and STAT[st.stats[1].stat or ""]
         get = first and function(r) return StatValue(r, first) end or SORT.ilvl.get
@@ -497,6 +580,7 @@ function B:Run(query)
         if get then
             local ka, kb = keys[a], keys[b]
             if ka ~= kb then
+                if zeroLast and (ka == 0 or kb == 0) then return kb == 0 end
                 if asc then return ka < kb end
                 return ka > kb
             end
@@ -738,8 +822,12 @@ local SHOWN = {
     heals = Cats("consumable"), mana = Cats("consumable"), buff = Cats("consumable"),
     stats = Cats("all", "weapon", "armor", "consumable", "enchant"),
     character = true, usable = true, myLevel = true, tradable = true, crafted = true,
+    auction = true, price = true, priced = true,
 }
+-- only offered while Auctionator or TSM is loaded
+local PRICE_FIELDS = { auction = true, price = true, priced = true }
 function B.FieldShown(field, cat)
+    if PRICE_FIELDS[field] and not B.PriceSources() then return false end
     local s = SHOWN[field]
     if s == true then return true end
     return s and s[cat] or false
@@ -809,7 +897,8 @@ local function SortOptions()
     local st = State()
     local out = {}
     for _, s in ipairs(SORTS) do
-        if (not s.cats or s.cats[st.cat]) and (not s.stat or B.FieldShown("stats", st.cat)) then
+        if (not s.cats or s.cats[st.cat]) and (not s.stat or B.FieldShown("stats", st.cat))
+            and (not s.price or B.PriceSources()) then
             out[#out + 1] = { value = s.key, text = s.label }
         end
     end
@@ -1025,6 +1114,10 @@ function B:CreateFields()
     Flag("mana", "Restores mana")
     Flag("buff", "Gives a stat buff")
 
+    Header("auction", "Auction house")
+    Range("price", "Price (gold)")
+    Flag("priced", "Has an auction price", "Prices come from Auctionator's last auction house scan, or TradeSkillMaster's market value. The price boxes take gold (2.5) or 2g50s.")
+
     Header("character", "Character")
     Flag("usable", "Usable by me", "Your class, race, armor and weapon types, professions and reputation allow it. Level is the next filter.")
     Flag("myLevel", "My level or lower")
@@ -1105,7 +1198,9 @@ function B:Refresh()
     local asc = (sort and sort.asc) or false
     if st.reverse then asc = not asc end
     self.dir.icon:SetTexture(asc and "Interface\\Buttons\\Arrow-Up-Up" or "Interface\\Buttons\\Arrow-Down-Up")
-    if sort and sort.cats and not sort.cats[cat] then self.sortDrop.text:SetText("Item level") end
+    if sort and ((sort.cats and not sort.cats[cat]) or (sort.price and not B.PriceSources())) then
+        self.sortDrop.text:SetText("Item level")
+    end
     self.rule:ClearAllPoints()
     self.rule:SetPoint("TOPLEFT", self.inner, "TOPLEFT", 4, -y - 2)
     self.rule:SetPoint("TOPRIGHT", self.inner, "TOPRIGHT", -4, -y - 2)
@@ -1205,12 +1300,34 @@ function B:HidePanel()
     if popup then popup:Hide() end
 end
 
--- Things that change "Usable by me" and "My level or lower".
+-- Things that change "Usable by me" and "My level or lower", and new
+-- auction prices (Auctionator tells us after a scan; closing the auction
+-- house covers TSM and older Auctionator versions).
 local ev = CreateFrame("Frame")
-for _, e in ipairs({ "PLAYER_LEVEL_UP", "SKILL_LINES_CHANGED", "UPDATE_FACTION" }) do
+for _, e in ipairs({ "PLAYER_LEVEL_UP", "SKILL_LINES_CHANGED", "UPDATE_FACTION", "PLAYER_LOGIN", "AUCTION_HOUSE_CLOSED" }) do
     pcall(ev.RegisterEvent, ev, e)
 end
-ev:SetScript("OnEvent", function()
+ev:SetScript("OnEvent", function(_, event)
+    if event == "PLAYER_LOGIN" then
+        local api = AuctionatorAPI()
+        if api and api.RegisterForDBUpdate then
+            pcall(api.RegisterForDBUpdate, ADDON, function() B:PricesChanged() end)
+        end
+        return
+    end
+    if event == "AUCTION_HOUSE_CLOSED" then
+        B:PricesChanged()
+        return
+    end
     local st = ns.db and ns.db.browse
     if st and (st.usable or st.myLevel) then B.dirty = true end
 end)
+
+-- Shared with Boosts.lua
+B.F, B.Has, B.N, B.SetOf = F, Has, N, Set
+B.FIELD = {
+    ID = ID, CLASS = CLASS, SUB = SUB, INV = INV, ILVL = ILVL, REQ = REQ, FLAGS = FLAGS,
+    V1 = V1, V2 = V2, STATS = STATS, REQUIRES = REQUIRES,
+}
+B.Usable, B.ReadPlayer, B.SkillReq = Usable, ReadPlayer, SkillReq
+B.WEAPON_OK, B.ARMOR_OK, B.ENCHANT_SLOTS = WEAPON_OK, ARMOR_OK, ENCHANT_SLOTS

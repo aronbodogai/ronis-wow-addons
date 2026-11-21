@@ -524,9 +524,83 @@ function ns.LearnSources(recipe)
 end
 
 ---------------------------------------------------------------------------
--- Show on map: Questie pins every spawn, the world map opens on the nearest.
+-- Show on map: Questie pins every spawn, the world map opens on the nearest
+-- and our own marker shows where it is.
 ---------------------------------------------------------------------------
 local shown -- { id, kind } of the last NPC/object we pinned
+
+-- The marker sits on the world map canvas, so it is only visible while the
+-- map it belongs to is shown. A click removes it.
+local marker
+
+local function SyncMarker()
+    if not (marker and marker.mapID) then return end
+    local canvas = marker:GetParent()
+    local current = WorldMapFrame.GetMapID and WorldMapFrame:GetMapID()
+    local w, h = canvas:GetWidth(), canvas:GetHeight()
+    if current ~= marker.mapID or not (w and h and w > 0 and h > 0) then
+        marker:SetAlpha(0)
+        marker:EnableMouse(false)
+        return
+    end
+    marker:ClearAllPoints()
+    marker:SetPoint("BOTTOM", canvas, "TOPLEFT", marker.x / 100 * w, -marker.y / 100 * h)
+    marker:SetAlpha(1)
+    marker:EnableMouse(true)
+end
+ns.SyncMapMarker = SyncMarker
+
+local function Marker()
+    if marker then return marker end
+    local wm = WorldMapFrame
+    local canvas = wm and wm.ScrollContainer and wm.ScrollContainer.Child
+    if not canvas then return nil end
+    marker = CreateFrame("Button", "RonisItemPediaMapMarker", canvas)
+    marker:SetSize(40, 40)
+    marker:SetFrameStrata("TOOLTIP")
+    marker:SetFrameLevel(1000)
+    local icon = marker:CreateTexture(nil, "OVERLAY")
+    icon:SetAllPoints()
+    icon:SetTexture("Interface\\Minimap\\Minimap-Waypoint-MapPin-Tracked")
+    marker.icon = icon
+    marker:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    marker:SetScript("OnClick", function(self)
+        self.mapID = nil
+        self:Hide()
+        GameTooltip:Hide()
+    end)
+    marker:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:AddLine(ns.TITLE or "Roni's ItemPedia", 1, 0.82, 0)
+        if self.label then GameTooltip:AddLine(self.label, 1, 1, 1, true) end
+        GameTooltip:AddLine("Click to remove the marker.", 0.4, 0.8, 1)
+        GameTooltip:Show()
+    end)
+    marker:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    -- follow the map: other zones hide it, and the canvas may get its size late
+    local function Later()
+        SyncMarker()
+        C_Timer.After(0.05, SyncMarker)
+    end
+    if wm.OnMapChanged then hooksecurefunc(wm, "OnMapChanged", Later) end
+    if wm.HookScript then wm:HookScript("OnShow", Later) end
+    marker:Hide()
+    return marker
+end
+
+local function PlaceMarker(row)
+    local m = row.mapID and row.x and row.y and Marker()
+    if not m then return end
+    local label = row.pinName or row.name or "?"
+    if row.quest then label = row.name .. ": " .. label end
+    m.mapID, m.x, m.y = row.mapID, row.x, row.y
+    m.label = string.format("%s\n%s (%.1f, %.1f)", label, row.zone or "?", row.x, row.y)
+    m:Show()
+    SyncMarker()
+    -- the map may still be setting itself up
+    C_Timer.After(0.05, SyncMarker)
+    C_Timer.After(0.25, SyncMarker)
+end
 
 function ns.ShowOnMap(row)
     local qmap = Module("QuestieMap")
@@ -539,17 +613,18 @@ function ns.ShowOnMap(row)
     end
 
     if row.mapID then
-        if C_Map and C_Map.OpenWorldMap then
-            -- Blizzard's own path; avoids tainting the world map
-            if InCombatLockdown() then
-                ns.Print("can't open the map in combat.")
-            else
-                C_Map.OpenWorldMap(row.mapID)
-            end
-        elseif WorldMapFrame then
-            if not WorldMapFrame:IsShown() then ToggleWorldMap() end
-            WorldMapFrame:SetMapID(row.mapID)
+        local wm = WorldMapFrame
+        if InCombatLockdown() then
+            ns.Print("can't open the map in combat; open it yourself, the place is marked.")
+        elseif wm and wm:IsShown() and wm.SetMapID then
+            pcall(wm.SetMapID, wm, row.mapID) -- map already open: only switch the zone
+        elseif C_Map and C_Map.OpenWorldMap then
+            pcall(C_Map.OpenWorldMap, row.mapID) -- Blizzard's own path; avoids tainting the world map
+        elseif wm then
+            if not wm:IsShown() then ToggleWorldMap() end
+            wm:SetMapID(row.mapID)
         end
+        PlaceMarker(row)
     end
 
     if row.x then

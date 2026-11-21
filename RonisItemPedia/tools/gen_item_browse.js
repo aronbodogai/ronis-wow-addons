@@ -74,11 +74,14 @@ const ST = {
   MP5: 43, HP5: 46, BLOCK_VALUE: 48, ARMOR: 50, FIRE_RES: 51, FROST_RES: 52, HOLY_RES: 53,
   SHADOW_RES: 54, NATURE_RES: 55, ARCANE_RES: 56, WEAPON_SKILL: 37,
   HOLY_DMG: 84, FIRE_DMG: 85, NATURE_DMG: 86, FROST_DMG: 87, SHADOW_DMG: 88, ARCANE_DMG: 89,
-  WEAPON_DMG: 200, RUN_SPEED: 201, FERAL_AP: 202,
+  FISHING: 117, WEAPON_DMG: 200, RUN_SPEED: 201, FERAL_AP: 202,
 };
 // spell school mask bit -> resistance / school damage stat
 const SCHOOL_RES = { 1: ST.ARMOR, 2: ST.HOLY_RES, 4: ST.FIRE_RES, 8: ST.NATURE_RES, 16: ST.FROST_RES, 32: ST.SHADOW_RES, 64: ST.ARCANE_RES };
 const SCHOOL_DMG = { 2: ST.HOLY_DMG, 4: ST.FIRE_DMG, 8: ST.NATURE_DMG, 16: ST.FROST_DMG, 32: ST.SHADOW_DMG, 64: ST.ARCANE_DMG };
+// Weapon skill lines (swords, axes, bows, guns, maces, 2H swords, staves, 2H maces,
+// 2H axes, daggers, thrown, crossbows, wands, polearms, fist weapons, unarmed)
+const WEAPON_SKILLS = new Set([43, 44, 45, 46, 54, 55, 136, 160, 162, 172, 173, 176, 226, 228, 229, 473]);
 // SPELL_AURA_MOD_STAT misc value -> stat
 const AURA_STAT = { 0: ST.STR, 1: ST.AGI, 2: ST.STA, 3: ST.INT, 4: ST.SPI };
 // enchant resistance index -> stat (0 is armor)
@@ -121,14 +124,16 @@ function addStat(stats, type, value) {
 
 // What an aura-applying spell gives: stats (Map) and flags. `consumable`
 // treats regeneration auras as restoring health/mana instead of a stat.
-function classifySpell(spellID, consumable, depth = 0, out = { stats: new Map(), flags: 0 }) {
+// `value` replaces the effect amounts: Forever food uses an aura that triggers
+// "Well Fed" with the food's own amount (aura 227).
+function classifySpell(spellID, consumable, depth = 0, out = { stats: new Map(), flags: 0 }, value) {
   const effects = spellEffects.get(spellID) || [];
   const name = spellNames.get(spellID) || "";
   const dmg = new Map(); // school mask -> amount (to merge damage + healing into spell power)
   let healing = 0;
   for (const e of effects) {
     const effect = num(e.Effect), aura = num(e.EffectAura), misc = num(e.EffectMiscValue_0);
-    const pts = num(e.EffectBasePointsF);
+    const pts = value ?? num(e.EffectBasePointsF);
     const trigger = num(e.EffectTriggerSpell);
     if (effect === 10 || effect === 136) out.flags |= F.HEALS;
     if ((effect === 30 || effect === 137) && misc === 0) out.flags |= F.MANA;
@@ -143,6 +148,9 @@ function classifySpell(spellID, consumable, depth = 0, out = { stats: new Map(),
         if (aura === 42 && !consumable) out.flags |= F.PROC;
         if (trigger && depth < 1 && consumable) classifySpell(trigger, consumable, depth + 1, out);
         break;
+      case 227: // periodic trigger with value: food that gives Well Fed
+        if (trigger && depth < 1 && consumable) classifySpell(trigger, consumable, depth + 1, out, pts);
+        break;
       case 29:
         if (misc === -1) for (const s of Object.values(AURA_STAT)) addStat(out.stats, s, pts);
         else if (AURA_STAT[misc] !== undefined) addStat(out.stats, AURA_STAT[misc], pts);
@@ -151,16 +159,20 @@ function classifySpell(spellID, consumable, depth = 0, out = { stats: new Map(),
       case 124: addStat(out.stats, ST.RAP, pts); break;
       case 13: if (misc & 126) dmg.set(misc & 126, (dmg.get(misc & 126) || 0) + pts); break;
       case 135: healing += pts; break;
-      case 22:
+      case 22: case 674: // resistances; 674 is the newer "base resistance" aura (Elixir of Defense)
         for (const [bit, stat] of Object.entries(SCHOOL_RES)) if (misc & Number(bit)) addStat(out.stats, stat, pts);
         break;
       case 54: case 55: addStat(out.stats, ST.HIT, pts); break;
-      case 52: case 57: case 71: addStat(out.stats, ST.CRIT, pts); break;
+      case 52: case 57: case 71: case 290: addStat(out.stats, ST.CRIT, pts); break;
       case 49: addStat(out.stats, ST.DODGE, pts); break;
       case 47: addStat(out.stats, ST.PARRY, pts); break;
       case 51: addStat(out.stats, ST.BLOCK, pts); break;
       case 158: addStat(out.stats, ST.BLOCK_VALUE, pts); break;
-      case 30: addStat(out.stats, misc === 95 ? ST.DEFENSE : ST.WEAPON_SKILL, pts); break;
+      case 30: // skill: defense, weapon skills and fishing count; mining, skinning... do not
+        if (misc === 95) addStat(out.stats, ST.DEFENSE, pts);
+        else if (WEAPON_SKILLS.has(misc)) addStat(out.stats, ST.WEAPON_SKILL, pts);
+        else if (misc === 356) addStat(out.stats, ST.FISHING, pts);
+        break;
       case 34: addStat(out.stats, ST.HEALTH, pts); break;
       case 35: if (misc === 0) addStat(out.stats, ST.MANA, pts); break;
       case 31: case 129: if (pts > 0) addStat(out.stats, ST.RUN_SPEED, pts); break;
@@ -209,6 +221,13 @@ function enchantSlots(spellID) {
   return mask;
 }
 
+// Weapon types an enchant item accepts, as an item subclass mask (sharpening
+// stones: edged weapons, weightstones: blunt ones); 0 for any or not a weapon.
+function enchantWeapons(spellID) {
+  const q = equipped.get(spellID);
+  return q && num(q.EquippedItemClass) === 2 ? num(q.EquippedItemSubclass) : 0;
+}
+
 // What a SpellItemEnchantment gives.
 function classifyEnchant(enchantID, out) {
   const en = enchantments.get(enchantID);
@@ -232,8 +251,10 @@ function classifyEnchant(enchantID, out) {
 function enchantSpell(spellID) {
   for (const e of spellEffects.get(spellID) || []) {
     const effect = num(e.Effect);
-    if (effect === 53 || effect === 54) {
-      const out = { stats: new Map(), flags: effect === 53 ? F.ENCHANT : F.TEMP_ENCHANT, slots: enchantSlots(spellID) };
+    // 53 permanent, 54 temporary, 360 temporary from a newer client (rogue poisons)
+    if (effect === 53 || effect === 54 || effect === 360) {
+      const out = { stats: new Map(), flags: effect === 53 ? F.ENCHANT : F.TEMP_ENCHANT, slots: enchantSlots(spellID),
+        weapons: enchantWeapons(spellID) };
       classifyEnchant(num(e.EffectMiscValue_0), out);
       return out;
     }
@@ -323,7 +344,7 @@ for (const s of sparse) {
       if (ench) {
         flags |= ench.flags;
         for (const [st, v] of ench.stats) addStat(stats, st, v);
-        if (![1, 2, 4, 6, 11].includes(cls)) v1 = ench.slots;
+        if (![1, 2, 4, 6, 11].includes(cls)) { v1 = ench.slots; v2 = ench.weapons; }
       } else if (consumable) {
         const c = classifySpell(spell, true);
         flags |= c.flags;
@@ -400,7 +421,8 @@ res.push("-- Item records, built the first time the browser opens:");
 res.push("--   { itemID, classID, subclassID, inventoryType, itemLevel, requiredLevel, flags,");
 res.push("--     v1, v2, v3, v4, stats, requires }");
 res.push("-- v1-v4: weapons DPS x10, speed (ms), min and max damage; armor: armor;");
-res.push("--   ammo: DPS x10; bags and quivers: slots; enchanting items: slot mask;");
+res.push("--   ammo: DPS x10; bags and quivers: slots; enchanting items: slot mask and");
+res.push("--   weapon subclass mask (0 = any);");
 res.push("--   recipes: the spell taught.");
 res.push("-- stats: { statType, value, ... }; requires: { classMask, raceMask, skillID,");
 res.push("--   skillRank, factionID, standing }. Trailing zeros are left out.");

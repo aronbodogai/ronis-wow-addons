@@ -14,7 +14,7 @@ local CW       = RW - 32             -- detail content width
 local SEARCH_LIMIT = 100               -- most search results shown from all items
 local COLS     = 5                   -- left grid columns
 local CELL     = 42                  -- left grid cell (slot 38 + gap)
-local TABS     = { "Bags", "Quests", "Recent", "Browse" }
+local TABS     = { "Bags", "Quests", "Recent", "Browse", "Boosts" }
 
 local UI = { stack = {}, pos = 0, sections = {}, nsec = 0, listSlots = {} }
 ns.UI = UI
@@ -262,6 +262,8 @@ local function Finish(s, cy, y)
     s:SetHeight(cy + 6)
     return y + cy + 6 + SECTION_GAP
 end
+-- for sections drawn by Boosts.lua
+UI.Finish, UI.SECTION_TOP, UI.CW = Finish, SECTION_TOP, CW
 
 ---------------------------------------------------------------------------
 -- Section builders
@@ -756,7 +758,7 @@ local function MakeTab(parent, name, i)
     t.tabName = name
     t:SetScript("OnClick", function()
         ns.db.tab = name
-        UI:RefreshList()
+        if name == "Boosts" then ns.Open("boosts:") else UI:RefreshList() end
     end)
     return t
 end
@@ -847,7 +849,8 @@ function UI:Create()
     search.hint:SetText("Search any item: name or ID...")
     search:SetScript("OnTextChanged", function(eb)
         eb.hint:SetShown(eb:GetText() == "" and not eb:HasFocus())
-        UI:RefreshList()
+        -- on the Boosts tab the search box picks the class and level of the page
+        if ns.db.tab == "Boosts" and UI.stack[UI.pos] == "boosts:" then UI:Render() else UI:RefreshList() end
     end)
     search:SetScript("OnEditFocusGained", function(eb) eb.hint:Hide() end)
     search:SetScript("OnEditFocusLost", function(eb) eb.hint:SetShown(eb:GetText() == "") end)
@@ -958,6 +961,12 @@ function UI:GatherList()
         self.searchMore = nil
         return links
     end
+    if tab == "Boosts" then
+        local links, extra = ns.Boosts:Links(self.search:GetText())
+        self.listExtra = extra
+        self.searchMore = nil
+        return links
+    end
     local function add(link, extra)
         local id = ns.ItemID(link)
         if id and not seen[id] then
@@ -1015,8 +1024,12 @@ local EMPTY_TEXT = {
     Quests = "No tradable items needed by the quests in your quest log.",
     Recent = "Items you inspect show up here.",
     Browse = "Nothing matches these filters.",
+    Boosts = "Nothing for this class and level.",
 }
-local SEARCH_HINT = { Browse = "Filter these results: name or ID..." }
+local SEARCH_HINT = {
+    Browse = "Filter these results: name or ID...",
+    Boosts = "Level, class or kind: 40, mage 40, kit...",
+}
 
 function UI:RefreshList()
     if not (self.frame and self.frame:IsShown()) then return end
@@ -1027,6 +1040,7 @@ function UI:RefreshList()
     end
 
     local browsing = ns.db.tab == "Browse"
+    local boosting = ns.db.tab == "Boosts"
     if browsing then ns.Browse:ShowPanel() else ns.Browse:HidePanel() end
     self.search.hint:SetText(SEARCH_HINT[ns.db.tab] or "Search any item: name or ID...")
 
@@ -1050,7 +1064,7 @@ function UI:RefreshList()
             local id = ns.ItemID(link)
             local count = ns.db.tab == "Bags" and ns.GetItemCount(id) or nil
             ns.SetSlot(b, link, count, self.listExtra and self.listExtra[link], id == curKey,
-                browsing and ns.Browse:Quality(id) or nil)
+                (browsing or boosting) and ns.Browse:Quality(id) or nil)
         end
     end
     for i = #list + 1, #self.listSlots do self.listSlots[i]:Hide() end
@@ -1066,7 +1080,7 @@ function UI:RefreshList()
     self.listChild:SetHeight(math.max(1, rows * CELL + ((self.searchMore or self.browseMore) and 28 or 0)))
 
     local query = self.search:GetText() or ""
-    self.listEmpty:SetText((query ~= "" and not browsing) and "No matches." or EMPTY_TEXT[ns.db.tab])
+    self.listEmpty:SetText((query ~= "" and not browsing and not boosting) and "No matches." or EMPTY_TEXT[ns.db.tab])
     self.listEmpty:SetShown(#list == 0)
 end
 
@@ -1099,6 +1113,12 @@ function UI:Render()
     local spell = link:match("^spell:(%d+)")
     if spell then
         self:RenderSpell(tonumber(spell))
+        self:RefreshList()
+        return
+    end
+    if link == "boosts:" then
+        local ok, err = pcall(self.RenderBoosts, self)
+        if not ok then print("|cffff8c1aRoni's ItemPedia|r: could not draw the boosts: " .. tostring(err)) end
         self:RefreshList()
         return
     end
@@ -1150,6 +1170,7 @@ function UI:Render()
             print("|cffff8c1aRoni's ItemPedia|r: could not draw part of item " .. tostring(id) .. ": " .. tostring(res))
         end
     end
+    Draw(self.SectionAlternatives, link)
     Draw(self.SectionCreatedBy, id)
     Draw(self.SectionTeaches, src, id)
     Draw(self.SectionUsedIn, id)
@@ -1199,6 +1220,7 @@ function UI:RenderSpell(spellID)
         end
     end
     if r then Draw(self.SectionRecipe, r, y) end
+    Draw(function(ui) return ui:SectionAlternatives("spell:" .. spellID, y) end)
     Draw(function(ui) return ui:SectionTooltip("spell:" .. spellID, y) end)
     self.content:SetHeight(math.max(1, y))
 end

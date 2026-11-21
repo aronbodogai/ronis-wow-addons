@@ -18,11 +18,27 @@
   - recipes and enchants: skill; trade goods: used by a profession
   - up to three stats with a minimum (Stamina at least 10, Spell Damage,
     Fire Resistance...). Spell damage also counts spell power.
-  Sort by item level, required level, quality, name, DPS, armor, skill or
-  the first stat, either way. Filters are remembered. The search box
-  narrows the results by name.
+  - with Auctionator or TradeSkillMaster installed: auction price range
+    (type gold, like 2.5, or 2g50s) and "has an auction price". Prices come
+    from Auctionator's last scan, or TSM's market value.
+  Sort by item level, required level, quality, name, AH price, DPS, armor,
+  skill or the first stat, either way. Filters are remembered. The search
+  box narrows the results by name.
+- **Boosts.** The new **Boosts** tab (or `/pedia boosts`) lists the useful
+  consumables and enchants for your class and level: sharpening stones and
+  oils, armor kits, enchants, elixirs and flasks, scrolls, buff food,
+  potions, healing and mana. Each row shows the best one you can use now,
+  up to three cheaper alternatives (weaker versions, by AH price or reagent
+  cost) and the next upgrade with the level it unlocks at. Type a level or
+  a class in the search box ("40", "mage 40", "kit") to plan for another
+  character. Item and formula pages get an **Alternatives** section with
+  the other items of the same kind, marking the best one for you.
 - Enchanting formulas have their own page: reagents, where to learn it and
   the description. Enchant icons under **Used in** open it too.
+- **Map pin.** Map buttons now put a pin on the world map at the nearest
+  spawn, as OneForAll does, besides Questie's spawn pins. The pin only shows
+  on its own zone's map; hover it for the name and coordinates, click it to
+  remove it. In combat the map isn't opened, but the place is still marked.
 - The "(known)" mark on recipes asks the game's spellbook. Before, this
   check never ran on Forever (it has no IsPlayerSpell).
 

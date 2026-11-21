@@ -43,16 +43,17 @@ end
 function ns.Normalize(ref)
     if type(ref) == "number" then return "item:" .. ref end
     if type(ref) ~= "string" then return nil end
-    if ref:find("|Hitem:") or ref:find("^item:") or ref:find("^spell:%d+$") then return ref end
+    if ref:find("|Hitem:") or ref:find("^item:") or ref:find("^spell:%d+$") or ref == "boosts:" then return ref end
     local n = tonumber(ref)
     if n then return "item:" .. n end
     local _, link = ns.GetItemInfo(ref) -- by name; only works for cached items
     return link
 end
 
--- What the window shows: an item ID, or "s<spellID>" for a profession spell
--- page ("spell:123", enchanting formulas).
+-- What the window shows: an item ID, "s<spellID>" for a profession spell
+-- page ("spell:123", enchanting formulas) or "boosts" for the Boosts page.
 function ns.LinkKey(link)
+    if link == "boosts:" then return "boosts" end
     local spell = type(link) == "string" and link:match("^spell:(%d+)")
     if spell then return "s" .. spell end
     return ns.ItemID(link)
@@ -293,6 +294,9 @@ SlashCmdList.RONISITEMPEDIA = function(msg)
         ns.UI:Create()
         ns.UI.frame:Show()
         ns.UI:Render()
+    elseif msg == "boosts" then
+        ns.db.tab = "Boosts"
+        ns.Open("boosts:")
     elseif msg == "reset" then
         ns.db.pos = nil
         if ns.UI.frame then
@@ -313,10 +317,10 @@ local function BuildHubPage(page)
     local H = RonisHub
     local w = page:GetWidth()
     local y = 4
-    local intro = H:Label(page, "Alt + Left-Click any item to open it. /pedia <name> looks an item up by name, "
-        .. "/pedia browse opens the item browser.", "GameFontHighlight", w)
+    local intro = H:Label(page, "Alt + Left-Click any item to open it. /pedia <name> looks an item up, "
+        .. "/pedia browse opens the item browser, /pedia boosts what to use at your level.", "GameFontHighlight", w)
     intro:SetPoint("TOPLEFT", page, "TOPLEFT", 4, -y)
-    y = y + 36
+    y = y + math.max(36, (intro.GetStringHeight and intro:GetStringHeight() or 0) + 10)
     local open = H:Button(page, "Open ItemPedia", 130, function() ns.Toggle() end)
     open:SetPoint("TOPLEFT", page, "TOPLEFT", 4, -y)
     local browse = H:Button(page, "Browse items", 110, function() SlashCmdList.RONISITEMPEDIA("browse") end)
