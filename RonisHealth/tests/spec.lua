@@ -917,6 +917,46 @@ return function(T)
         contains(S.ns.StatusLines(), "You are AFK")
     end)
 
+    test("a long dungeon across bedtime: summary right on the way out", function()
+        local S = T.Login({ epoch = At(21, 40) }, { RonisHealthDB = { bedtime = { enabled = true } } })
+        S.Advance(10 * MIN)
+        S.SetInstance("party", "The Drowned City")
+        for _ = 1, 25 do
+            S.SetCombat(true); S.Advance(2 * MIN)
+            S.SetCombat(false); S.Advance(3 * MIN)
+        end
+        S.SetAFK(true); S.Advance(10 * MIN); S.SetAFK(false)
+        S.SetInstance(nil)
+        S.Advance(2)
+        ok(T.Shown(S, "summary"), "summary on the way out")
+        contains({ T.Card(S, "summary").title:GetText() }, "Drowned City")
+        ok(BedShown(S), "bedtime card too")
+    end)
+
+    test("an error in one tick does not stop the clock; reported once", function()
+        local S = T.Login({ epoch = At(21, 0) })
+        local real = S.ns.WatchMoments
+        S.ns.WatchMoments = function() error("boom") end
+        S.Advance(20 * MIN + 2)
+        ok(T.Shown(S, "eye"), "eye break still came")
+        local said = 0
+        for _, l in ipairs(S.printLog) do if l:find("hit an error") then said = said + 1 end end
+        eq(said, 1, "said once")
+        eq(#S.errors, 1, "error window once")
+        contains({ S.ns.db.lastError }, "boom")
+        S.ns.WatchMoments = real
+        -- even the whole tick failing keeps the loop going
+        local tick = S.ns.Tick
+        S.ns.Tick = function() error("bang") end
+        S.Advance(5)
+        S.ns.Tick = tick
+        T.Card(S, "eye").skip:Click()
+        S.Advance(20 * MIN + 2)
+        ok(T.Shown(S, "eye"), "clock still running")
+        S.Slash("/health", "error")
+        contains(S.printLog, "boom")
+    end)
+
     test("bedtime waits for a fight to end", function()
         local S = T.Login({ epoch = At(22, 59) }, BED_ON)
         S.SetCombat(true)

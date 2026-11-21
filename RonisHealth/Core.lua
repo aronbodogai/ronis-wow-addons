@@ -271,6 +271,22 @@ end
 ---------------------------------------------------------------------------
 local lastTick
 
+-- Run fn(...) so that an error cannot stop the clock. The first error of a
+-- session goes to the game's error window (or BugSack) and to chat.
+local reported
+local function Trace(e)
+    return tostring(e) .. (debugstack and ("\n" .. debugstack(2)) or "")
+end
+function ns.Guard(fn, ...)
+    local ok, err = xpcall(fn, Trace, ...)
+    if ok or reported then return ok end
+    reported = true
+    ns.db.lastError = tostring(err):sub(1, 2000)
+    ns.Print("hit an error; reminders keep running. Please report it with the text from /health error.")
+    if geterrorhandler then pcall(geterrorhandler(), err) end
+    return false
+end
+
 function ns.Paused()
     return ns.pausedUntil > GetTime()
 end
@@ -314,7 +330,7 @@ function ns.Tick()
     end
 
     -- bedtime goes by the time of day, so being AFK does not hold it back
-    if not ns.Paused() then ns.WatchBedtime() end
+    if not ns.Paused() then ns.Guard(ns.WatchBedtime) end
 
     -- AFK: stop the clocks. The game flags you AFK after 5 minutes without
     -- input, so your eyes had their rest: the eye timer starts over (an open
@@ -335,7 +351,7 @@ function ns.Tick()
     if ns.pendingSummary and not ns.Blocker() then
         local trip = ns.pendingSummary
         ns.pendingSummary = nil
-        ns.ShowSummary(trip)
+        ns.Guard(ns.ShowSummary, trip)
     end
 
     for _, kind in ipairs(ns.KINDS) do
@@ -361,12 +377,14 @@ function ns.Tick()
     end
 
     -- flights, crafting, sitting, sleeping bags, food: a nearly due break comes early
-    if not ns.trip then ns.WatchMoments() end
+    if not ns.trip then ns.Guard(ns.WatchMoments) end
 end
 
+-- The next tick is booked first, so an error in this one cannot stop the
+-- clock until the next /reload.
 local function Loop()
-    ns.Tick()
     C_Timer.After(1, Loop)
+    ns.Guard(ns.Tick)
 end
 
 ---------------------------------------------------------------------------
@@ -553,6 +571,7 @@ local HELP = {
     "/health resume - end a pause",
     "/health status - time until each reminder",
     "/health stats - breaks taken today and in total",
+    "/health error - the last error Roni's Health hit, to report it",
     "/health test - wind the clocks to 3/4 to try natural pauses",
     "/health bed on | off - bedtime reminders (/health bed shows one)",
 }
@@ -647,6 +666,12 @@ local function Slash(msg)
             .. "lie on your sleeping bag or eat to see them come early. /health status shows the clocks.")
     elseif cmd == "stats" then
         for _, l in ipairs(ns.StatsLines()) do ns.Print(l) end
+    elseif cmd == "error" then
+        if ns.db.lastError then
+            for l in ns.db.lastError:gmatch("[^\n]+") do ns.Print(l) end
+        else
+            ns.Print("No error recorded.")
+        end
     else
         for _, l in ipairs(HELP) do ns.Print(l) end
     end

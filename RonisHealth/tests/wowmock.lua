@@ -260,6 +260,9 @@ function mock.NewSession(opts)
     env.UISpecialFrames = {}
     env.Minimap = env.CreateFrame("Frame", "Minimap", env.UIParent)
     S.cursor = { 0, 0 }
+    S.errors = {}
+    env.debugstack = function() return "(stack)" end
+    env.geterrorhandler = function() return function(e) S.errors[#S.errors + 1] = e end end
     env.GetCursorPosition = function() return S.cursor[1], S.cursor[2] end
     function S.SetCursor(x, y) S.cursor = { x, y } end
     -- a key press reaches every shown frame that takes keys

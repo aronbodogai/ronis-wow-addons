@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Fixed: one error could stop all reminders (and the summary after a
+  dungeon) until the next /reload. The clock now keeps going, and the first
+  error is reported once; `/health error` shows it so you can send it in.
 - During the 20-second eye countdown, touching the keyboard or mouse (or
   walking) adds 2 seconds back, never past 20: you were looking at the
   screen. Counted at most once a second.
