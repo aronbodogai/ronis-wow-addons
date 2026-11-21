@@ -14,7 +14,7 @@ local CW       = RW - 32             -- detail content width
 local SEARCH_LIMIT = 100               -- most search results shown from all items
 local COLS     = 5                   -- left grid columns
 local CELL     = 42                  -- left grid cell (slot 38 + gap)
-local TABS     = { "Bags", "Quests", "Recent" }
+local TABS     = { "Bags", "Quests", "Recent", "Browse" }
 
 local UI = { stack = {}, pos = 0, sections = {}, nsec = 0, listSlots = {} }
 ns.UI = UI
@@ -54,7 +54,13 @@ end
 local function Slot_OnClick(self, button)
     if not self.link then return end
     if IsModifiedClick("CHATLINK") then
-        local _, full = ns.GetItemInfo(self.link)
+        local spell = self.link:match("^spell:(%d+)")
+        local full
+        if spell then
+            full = C_Spell and C_Spell.GetSpellLink and C_Spell.GetSpellLink(tonumber(spell))
+        else
+            full = select(2, ns.GetItemInfo(self.link))
+        end
         local insert = (ChatFrameUtil and ChatFrameUtil.InsertLink) or ChatEdit_InsertLink
         if full and insert then insert(full) end
     elseif button == "LeftButton" and self.navigable then
@@ -95,22 +101,26 @@ local function SetBorder(b, q, selected)
     end
 end
 
-function ns.SetSlot(b, link, count, extra, selected)
+-- quality: pass it to skip asking the server (the browser lists hundreds of
+-- items the client may not have cached)
+function ns.SetSlot(b, link, count, extra, selected, quality)
     b.link, b.tipLink, b.label, b.extra = link, nil, nil, extra
     b.icon:SetTexture(ns.GetItemIcon(ns.ItemID(link)) or QUESTION)
-    local q = select(3, ns.GetItemInfo(link))
+    local q = quality or select(3, ns.GetItemInfo(link))
     if q == nil and ns.ItemMeta then q = select(2, ns.ItemMeta(ns.ItemID(link))) end
     SetBorder(b, q, selected)
     b.count:SetText((count and count ~= 1) and count or "")
     b:Show()
 end
 
--- For spells that create no item (enchants): spell tooltip, not navigable
-function ns.SetSlotSpell(b, spellID, extra)
+-- For spells that create no item (enchants): spell tooltip. Navigable ones
+-- open the spell's own page (profession recipes).
+function ns.SetSlotSpell(b, spellID, extra, navigable, selected)
     local name, icon = ns.SpellInfo(spellID)
-    b.link, b.tipLink, b.label, b.extra = nil, "spell:" .. spellID, name, extra
+    b.link = navigable and ("spell:" .. spellID) or nil
+    b.tipLink, b.label, b.extra = "spell:" .. spellID, name, extra
     b.icon:SetTexture(icon or QUESTION)
-    SetBorder(b, nil)
+    SetBorder(b, nil, selected)
     b.count:SetText("")
     b:Show()
 end
@@ -285,7 +295,8 @@ local function SkillText(r)
     return "Skill  " .. table.concat(parts, "  ")
 end
 
-local KnowsSpell = IsPlayerSpell or IsSpellKnown
+-- Forever has neither global; it has the modern C_SpellBook.
+local KnowsSpell = IsPlayerSpell or IsSpellKnown or (C_SpellBook and C_SpellBook.IsSpellKnown)
 
 -- Draws "Profession - Recipe" and "reagents -> product" at cy; returns new cy.
 local function DrawRecipe(s, r, cy, currentID)
@@ -323,7 +334,7 @@ local function DrawRecipe(s, r, cy, currentID)
     if r.product then
         ns.SetSlot(p, "item:" .. r.product, MadeText(r), nil, r.product == currentID)
     else
-        ns.SetSlotSpell(p, r.spell, r.prof)
+        ns.SetSlotSpell(p, r.spell, r.prof, true, currentID == "spell:" .. r.spell)
     end
     return cy + 44
 end
@@ -383,7 +394,7 @@ function UI:SectionUsedIn(id, y)
             if r.product then
                 ns.SetSlot(b, "item:" .. r.product, MadeText(r), extra)
             else
-                ns.SetSlotSpell(b, r.spell, extra)
+                ns.SetSlotSpell(b, r.spell, extra, true)
             end
             x = x + 40
         end
@@ -789,6 +800,7 @@ function UI:Create()
         f:StopMovingOrSizing()
         local p, _, _, x, y = f:GetPoint()
         ns.db.pos = { p, x, y }
+        if ns.Browse then ns.Browse:Anchor() end -- the filter panel flips sides near the screen edge
     end)
 
     local title = bar:CreateFontString(nil, "OVERLAY", "GameFontNormal")
@@ -874,6 +886,13 @@ function UI:Create()
     self.listEmpty:SetWidth(LW - 50)
     self.listMore = lc:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
     self.listMore:SetWidth(LW - 50)
+    self.moreButton = CreateFrame("Button", nil, lc, "UIPanelButtonTemplate")
+    self.moreButton:SetSize(160, 22)
+    self.moreButton:SetScript("OnClick", function()
+        ns.Browse:ShowMore()
+        UI:RefreshList()
+    end)
+    self.moreButton:Hide()
 
     -- Right panel: header + scrolling sections -------------------------------
     local right = CreateFrame("Frame", nil, f, "BackdropTemplate")
@@ -931,6 +950,14 @@ end
 function UI:GatherList()
     local tab, list, seen = ns.db.tab, {}, {}
     self.listExtra = {}
+    self.browseMore = nil
+    if tab == "Browse" then
+        -- every item already: the search box only narrows the filtered list
+        local links, more = ns.Browse:Links(self.search:GetText())
+        self.browseMore = more > 0 and more or nil
+        self.searchMore = nil
+        return links
+    end
     local function add(link, extra)
         local id = ns.ItemID(link)
         if id and not seen[id] then
@@ -987,7 +1014,9 @@ local EMPTY_TEXT = {
     Bags = "Your bags are empty.",
     Quests = "No tradable items needed by the quests in your quest log.",
     Recent = "Items you inspect show up here.",
+    Browse = "Nothing matches these filters.",
 }
+local SEARCH_HINT = { Browse = "Filter these results: name or ID..." }
 
 function UI:RefreshList()
     if not (self.frame and self.frame:IsShown()) then return end
@@ -997,9 +1026,13 @@ function UI:RefreshList()
         t.text:SetTextColor(on and 1 or 0.6, on and 0.82 or 0.6, on and 0 or 0.6)
     end
 
+    local browsing = ns.db.tab == "Browse"
+    if browsing then ns.Browse:ShowPanel() else ns.Browse:HidePanel() end
+    self.search.hint:SetText(SEARCH_HINT[ns.db.tab] or "Search any item: name or ID...")
+
     local list = self:GatherList()
     self.firstResult = list[1]
-    local curID = ns.ItemID(self.stack[self.pos])
+    local curKey = ns.LinkKey(self.stack[self.pos])
     local x0 = (LW - 32 - COLS * CELL) / 2 + 2
     for i, link in ipairs(list) do
         local b = self.listSlots[i]
@@ -1010,9 +1043,15 @@ function UI:RefreshList()
         local col, row = (i - 1) % COLS, math.floor((i - 1) / COLS)
         b:ClearAllPoints()
         b:SetPoint("TOPLEFT", x0 + col * CELL, -row * CELL)
-        local id = ns.ItemID(link)
-        local count = ns.db.tab == "Bags" and ns.GetItemCount(id) or nil
-        ns.SetSlot(b, link, count, self.listExtra and self.listExtra[link], id == curID)
+        local spell = link:match("^spell:(%d+)")
+        if spell then
+            ns.SetSlotSpell(b, tonumber(spell), nil, true, ns.LinkKey(link) == curKey)
+        else
+            local id = ns.ItemID(link)
+            local count = ns.db.tab == "Bags" and ns.GetItemCount(id) or nil
+            ns.SetSlot(b, link, count, self.listExtra and self.listExtra[link], id == curKey,
+                browsing and ns.Browse:Quality(id) or nil)
+        end
     end
     for i = #list + 1, #self.listSlots do self.listSlots[i]:Hide() end
     local rows = math.ceil(#list / COLS)
@@ -1020,10 +1059,14 @@ function UI:RefreshList()
     self.listMore:SetPoint("TOP", 0, -rows * CELL - 4)
     self.listMore:SetText(self.searchMore and ("...and " .. self.searchMore .. " more, type more letters") or "")
     self.listMore:SetShown(self.searchMore ~= nil)
-    self.listChild:SetHeight(math.max(1, rows * CELL + (self.searchMore and 24 or 0)))
+    self.moreButton:ClearAllPoints()
+    self.moreButton:SetPoint("TOP", 0, -rows * CELL - 2)
+    self.moreButton:SetText(self.browseMore and ("Show more (" .. self.browseMore .. " left)") or "")
+    self.moreButton:SetShown(self.browseMore ~= nil)
+    self.listChild:SetHeight(math.max(1, rows * CELL + ((self.searchMore or self.browseMore) and 28 or 0)))
 
     local query = self.search:GetText() or ""
-    self.listEmpty:SetText(query ~= "" and "No matches." or EMPTY_TEXT[ns.db.tab])
+    self.listEmpty:SetText((query ~= "" and not browsing) and "No matches." or EMPTY_TEXT[ns.db.tab])
     self.listEmpty:SetShown(#list == 0)
 end
 
@@ -1052,6 +1095,13 @@ function UI:Render()
         return
     end
     self.empty:Hide()
+
+    local spell = link:match("^spell:(%d+)")
+    if spell then
+        self:RenderSpell(tonumber(spell))
+        self:RefreshList()
+        return
+    end
 
     local id = ns.ItemID(link)
     local info = { ns.GetItemInfo(link) }
@@ -1119,18 +1169,52 @@ function UI:Render()
     self:RefreshList()
 end
 
+-- A profession spell that makes no item (enchants): the recipe, where to
+-- learn it and the spell's own description.
+function UI:SectionRecipe(r, y)
+    local s = self:AcquireSection("Recipe", y)
+    local cy = DrawRecipe(s, r, SECTION_TOP, "spell:" .. r.spell)
+    cy = self:DrawLearn(s, r, cy - 4) + 4
+    return Finish(s, cy - 4, y)
+end
+
+function UI:RenderSpell(spellID)
+    local name = ns.SpellInfo(spellID)
+    ns.SetSlotSpell(self.hdrSlot, spellID)
+    self.hdrName:SetText(name or ("Spell " .. spellID))
+    self.hdrName:SetTextColor(1, 0.82, 0)
+    local idx = ns.bySpell[spellID]
+    local r = idx and ns.Recipe(idx)
+    local sub = r and (r.prof .. (r.product and " recipe" or " formula")) or ("Spell " .. spellID)
+    if r and r.learn then sub = sub .. "  -  Skill " .. r.learn end
+    self.hdrSub:SetText(sub)
+
+    local y = 0
+    local function Draw(fn, ...)
+        local ok, res = pcall(fn, self, ...)
+        if ok and type(res) == "number" then
+            y = res
+        elseif not ok then
+            print("|cffff8c1aRoni's ItemPedia|r: could not draw part of spell " .. spellID .. ": " .. tostring(res))
+        end
+    end
+    if r then Draw(self.SectionRecipe, r, y) end
+    Draw(function(ui) return ui:SectionTooltip("spell:" .. spellID, y) end)
+    self.content:SetHeight(math.max(1, y))
+end
+
 function ns.Open(ref)
     local link = ns.Normalize(ref)
     if not link then return end
     UI:Create()
     local cur = UI.stack[UI.pos]
-    if not (cur and ns.ItemID(cur) == ns.ItemID(link)) then
+    if not (cur and ns.LinkKey(cur) == ns.LinkKey(link)) then
         for i = #UI.stack, UI.pos + 1, -1 do UI.stack[i] = nil end
         UI.stack[#UI.stack + 1] = link
         if #UI.stack > 100 then table.remove(UI.stack, 1) end
         UI.pos = #UI.stack
     end
-    ns.AddHistory(link)
+    if ns.ItemID(link) then ns.AddHistory(link) end -- Recent lists items only
     UI.frame:Show()
     UI:Render()
 end

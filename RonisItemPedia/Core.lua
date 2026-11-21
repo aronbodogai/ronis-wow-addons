@@ -43,11 +43,19 @@ end
 function ns.Normalize(ref)
     if type(ref) == "number" then return "item:" .. ref end
     if type(ref) ~= "string" then return nil end
-    if ref:find("|Hitem:") or ref:find("^item:") then return ref end
+    if ref:find("|Hitem:") or ref:find("^item:") or ref:find("^spell:%d+$") then return ref end
     local n = tonumber(ref)
     if n then return "item:" .. n end
     local _, link = ns.GetItemInfo(ref) -- by name; only works for cached items
     return link
+end
+
+-- What the window shows: an item ID, or "s<spellID>" for a profession spell
+-- page ("spell:123", enchanting formulas).
+function ns.LinkKey(link)
+    local spell = type(link) == "string" and link:match("^spell:(%d+)")
+    if spell then return "s" .. spell end
+    return ns.ItemID(link)
 end
 
 ---------------------------------------------------------------------------
@@ -57,6 +65,7 @@ local DEFAULTS = {
     history = {},   -- recently viewed links, newest first
     tab = "Bags",
     pos = nil,
+    browse = {},    -- item browser filters (Browse.lua)
 }
 
 local function InitDB()
@@ -279,6 +288,11 @@ SlashCmdList.RONISITEMPEDIA = function(msg)
     msg = strtrim(msg or "")
     if msg == "" then
         ns.Toggle()
+    elseif msg == "browse" then
+        ns.db.tab = "Browse"
+        ns.UI:Create()
+        ns.UI.frame:Show()
+        ns.UI:Render()
     elseif msg == "reset" then
         ns.db.pos = nil
         if ns.UI.frame then
@@ -299,16 +313,18 @@ local function BuildHubPage(page)
     local H = RonisHub
     local w = page:GetWidth()
     local y = 4
-    local intro = H:Label(page, "Alt + Left-Click any item to open it. /pedia <name> looks an item up by name.",
-        "GameFontHighlight", w)
+    local intro = H:Label(page, "Alt + Left-Click any item to open it. /pedia <name> looks an item up by name, "
+        .. "/pedia browse opens the item browser.", "GameFontHighlight", w)
     intro:SetPoint("TOPLEFT", page, "TOPLEFT", 4, -y)
     y = y + 36
     local open = H:Button(page, "Open ItemPedia", 130, function() ns.Toggle() end)
     open:SetPoint("TOPLEFT", page, "TOPLEFT", 4, -y)
+    local browse = H:Button(page, "Browse items", 110, function() SlashCmdList.RONISITEMPEDIA("browse") end)
+    browse:SetPoint("LEFT", open, "RIGHT", 6, 0)
     local reset = H:Button(page, "Reset window position", 160, function()
         SlashCmdList.RONISITEMPEDIA("reset")
     end)
-    reset:SetPoint("LEFT", open, "RIGHT", 6, 0)
+    reset:SetPoint("LEFT", browse, "RIGHT", 6, 0)
     y = y + 34
     local more = H:Label(page, "Every icon in the window is clickable. Your mouse's side buttons go back and forward.",
         "GameFontDisableSmall", w)

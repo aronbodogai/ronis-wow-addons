@@ -1,5 +1,31 @@
 # Roni's ItemPedia
 
+## Unreleased
+
+- **Item browser.** The new **Browse** tab (or `/pedia browse`) lists every
+  item in the game and every enchanting formula, with a filter panel beside
+  the window. Pick a category, type and slot (Weapons / Two-Handed Axes,
+  Armor / Plate / Head, Enchants / Wrist...), then narrow it down with
+  filters for that category:
+  - all: quality, required level, item level, **Usable by me** (class, race,
+    armor and weapon types, profession ranks, reputation), **My level or
+    lower**, tradable, crafted by a profession
+  - weapons: DPS, speed, min. and max. damage
+  - armor: armor; bags and quivers: slots
+  - weapons and armor: chance on hit / proc, Use: effect, Equip: effect,
+    part of a set
+  - consumables: restores health, restores mana, gives a stat buff
+  - recipes and enchants: skill; trade goods: used by a profession
+  - up to three stats with a minimum (Stamina at least 10, Spell Damage,
+    Fire Resistance...). Spell damage also counts spell power.
+  Sort by item level, required level, quality, name, DPS, armor, skill or
+  the first stat, either way. Filters are remembered. The search box
+  narrows the results by name.
+- Enchanting formulas have their own page: reagents, where to learn it and
+  the description. Enchant icons under **Used in** open it too.
+- The "(known)" mark on recipes asks the game's spellbook. Before, this
+  check never ran on Forever (it has no IsPlayerSpell).
+
 ## v0.7.0
 
 - **One minimap button for all Roni's addons.** Click it for a window with a

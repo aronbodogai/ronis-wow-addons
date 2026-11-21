@@ -13,6 +13,8 @@ RonisHub.lua
 Data\Recipes.lua
 Data\ClassSpells.lua
 Data\ItemNames.lua
+Data\ItemBrowse.lua
 Core.lua
 Sources.lua
 UI.lua
+Browse.lua
