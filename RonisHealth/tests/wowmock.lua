@@ -286,8 +286,9 @@ function mock.NewSession(opts)
     -- Player state
     -------------------------------------------------------------------------
     env.InCombatLockdown = function() return S.combat end
-    env.UnitAffectingCombat = function(u) return u == "player" and S.combat end
-    env.UnitIsAFK = function(u) return u == "player" and S.afk end
+    local function Sec(v) if S.secretFlags then return S.SECRET end return v end
+    env.UnitAffectingCombat = function(u) return Sec(u == "player" and S.combat) end
+    env.UnitIsAFK = function(u) return Sec(u == "player" and S.afk) end
     env.IsInInstance = function()
         if S.instance then return true, S.instance end
         return false, "none"
@@ -313,7 +314,7 @@ function mock.NewSession(opts)
 
     -- Flight paths: S.taxiNodes = { {name, type}, ... } at the flight master.
     S.onTaxi, S.taxiNodes, S.auras = false, {}, {}
-    env.UnitOnTaxi = function(u) return u == "player" and S.onTaxi end
+    env.UnitOnTaxi = function(u) if S.secretFlags then return S.SECRET end return u == "player" and S.onTaxi end
     env.NumTaxiNodes = function() return #S.taxiNodes end
     env.TaxiNodeName = function(i) return S.taxiNodes[i] and S.taxiNodes[i][1] end
     env.TaxiNodeGetType = function(i) return S.taxiNodes[i] and S.taxiNodes[i][2] end
@@ -355,8 +356,8 @@ function mock.NewSession(opts)
     env.IsFlying = function() return false end
     env.IsSwimming = function() return false end
     env.IsFalling = function() return false end
-    env.GetUnitSpeed = function(u) return u == "player" and S.speed or 0 end
-    env.IsResting = function() return S.resting end
+    env.GetUnitSpeed = function(u) if S.secretFlags then return S.SECRET end return u == "player" and S.speed or 0 end
+    env.IsResting = function() if S.secretFlags then return S.SECRET end return S.resting end
     function S.Emote(token) env.C_ChatInfo.PerformEmote(token) end
     function S.PressSit() env.SitStandOrDescendStart() end
     function S.Move()
@@ -412,7 +413,10 @@ function mock.NewSession(opts)
     -- Buffs on the player: S.SetAuras({ "Cozy Fire", ... })
     -- S.secretAuras: the client hides buffs (combat, instances)
     env.C_Secrets = { ShouldAurasBeSecret = function() return S.secretAuras or false end }
-    env.issecretvalue = function() return false end
+    -- S.SECRET stands in for a hidden value; S.secretFlags hides AFK, combat,
+    -- taxi, resting, speed and instance
+    S.SECRET = setmetatable({}, { __tostring = function() return "<secret>" end })
+    env.issecretvalue = function(v) return v == S.SECRET end
     env.C_UnitAuras = {
         GetAuraDataByIndex = function(unit, i)
             if S.secretAuras or S.auraErrors then

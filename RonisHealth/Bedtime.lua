@@ -44,8 +44,7 @@ function ns.TimeText(minuteOfDay)
 end
 
 local function InDungeon()
-    if not IsInInstance then return false end
-    local inside, kind = IsInInstance()
+    local inside, kind = ns.Instance()
     return inside and (kind == "party" or kind == "raid") or false
 end
 

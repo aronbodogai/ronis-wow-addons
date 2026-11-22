@@ -1,5 +1,11 @@
 # Roni's Health
 
+## Unreleased
+
+- Fixed: errors in instances and combat, where the game hides whether you
+  are AFK, in combat, on a flight path, resting or moving. Health now treats
+  a hidden value as unknown instead of reading it.
+
 ## v0.5.0
 
 - **Bedtime dashboard:** bedtime cards show your day in four tiles that count

@@ -1018,6 +1018,20 @@ return function(T)
         eq(S.ns.db.lastError, nil, "a failing read is skipped too")
     end)
 
+    test("hidden (secret) AFK, combat, taxi, resting and speed cause no error", function()
+        local S = T.Login()
+        S.secretFlags = true
+        S.Advance(20 * MIN + 2)
+        ok(T.Shown(S, "eye"), "clock ran; hidden AFK counts as not AFK")
+        S.PressSit()
+        S.TakeFlight("Stormwind", "Goldshire")
+        S.Advance(30)
+        eq(S.ns.db.lastError, nil, "no error")
+        S.secretFlags = false
+        S.Advance(2)
+        eq(S.ns.db.lastError, nil)
+    end)
+
     test("bedtime waits for a fight to end", function()
         local S = T.Login({ epoch = At(22, 59) }, BED_ON)
         S.SetCombat(true)

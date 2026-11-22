@@ -70,7 +70,7 @@ local flight         -- { start, fast } while flying
 local wasOnTaxi = false
 
 local function OnTaxi()
-    return UnitOnTaxi and UnitOnTaxi("player") and true or false
+    return ns.Flag(UnitOnTaxi, "player")
 end
 
 -- slot -> node info ({ nodeID, name, position, slotIndex }) on the open taxi map
@@ -156,7 +156,7 @@ local function WatchFlight()
     local rising = onTaxi and not wasOnTaxi
     wasOnTaxi = onTaxi
     if flight then
-        local speed = GetUnitSpeed and GetUnitSpeed("player") or 0
+        local speed = ns.Number(GetUnitSpeed, 0, "player")
         if speed >= ns.TAXI_FAST then flight.fast = true end
         if not onTaxi or (flight.fast and speed < ns.TAXI_FAST) then Land() end
     end
@@ -255,8 +255,8 @@ end
 if hooksecurefunc and SitStandOrDescendStart then
     hooksecurefunc("SitStandOrDescendStart", function()
         -- the same key descends while swimming or flying
-        if (IsMounted and IsMounted()) or (IsFlying and IsFlying()) or (IsSwimming and IsSwimming())
-            or (IsFalling and IsFalling()) or OnTaxi() then
+        if ns.Flag(IsMounted) or ns.Flag(IsFlying) or ns.Flag(IsSwimming)
+            or ns.Flag(IsFalling) or OnTaxi() then
             return
         end
         if sitting then StandUp() else SatDown("sit") end
@@ -264,15 +264,15 @@ if hooksecurefunc and SitStandOrDescendStart then
 end
 
 local function Still()
-    return not (GetUnitSpeed and GetUnitSpeed("player") > 0)
+    return ns.Number(GetUnitSpeed, 0, "player") <= 0
 end
 
 local function RestingChanged()
-    if not (IsResting and IsResting()) or GetTime() < ignoreRestUntil or OnTaxi() then return end
+    if not ns.Flag(IsResting) or GetTime() < ignoreRestUntil or OnTaxi() then return end
     -- walking into an inn or a city also starts resting: only count it
     -- when you are standing still on the spot a second later
     C_Timer.After(1, function()
-        if IsResting() and Still() and not OnTaxi() then SatDown("rest") end
+        if ns.Flag(IsResting) and Still() and not OnTaxi() then SatDown("rest") end
     end)
 end
 

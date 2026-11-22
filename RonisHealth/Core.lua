@@ -14,6 +14,37 @@ function ns.Print(...)
     print(ns.TAG .. ":", ...)
 end
 
+-- The client hides some values ("secret") in combat and instances; testing
+-- or comparing one from an addon is an error. These read a value safely and
+-- treat a hidden one as unknown.
+local function Hidden(v)
+    return issecretvalue ~= nil and issecretvalue(v) or false
+end
+
+-- fn(...) as true/false; false when it fails or is hidden.
+function ns.Flag(fn, ...)
+    if not fn then return false end
+    local ok, v = pcall(fn, ...)
+    if not ok or Hidden(v) then return false end
+    return v and true or false
+end
+
+-- fn(...) as a number; fallback when it fails or is hidden.
+function ns.Number(fn, fallback, ...)
+    if not fn then return fallback end
+    local ok, v = pcall(fn, ...)
+    if not ok or Hidden(v) or type(v) ~= "number" then return fallback end
+    return v
+end
+
+-- IsInInstance(): inside, kind; false, nil when hidden.
+function ns.Instance()
+    if not IsInInstance then return false, nil end
+    local ok, inside, kind = pcall(IsInInstance)
+    if not ok or Hidden(inside) or Hidden(kind) then return false, nil end
+    return inside and true or false, kind
+end
+
 ns.KINDS = { "eye", "squat" }
 
 local DEFAULTS = {
@@ -217,13 +248,13 @@ end
 -- When a reminder may show
 ---------------------------------------------------------------------------
 function ns.InCombat()
-    if InCombatLockdown and InCombatLockdown() then return true end
-    return UnitAffectingCombat and UnitAffectingCombat("player") and true or false
+    if ns.Flag(InCombatLockdown) then return true end
+    return ns.Flag(UnitAffectingCombat, "player")
 end
 
 function ns.InQuietInstance()
-    if not ns.db.quietInstances or not IsInInstance then return false end
-    local inside, kind = IsInInstance()
+    if not ns.db.quietInstances then return false end
+    local inside, kind = ns.Instance()
     return inside and (kind == "party" or kind == "raid") or false
 end
 
@@ -283,7 +314,7 @@ function ns.TripMissed(trip)
 end
 
 local function IsAFK()
-    return UnitIsAFK and UnitIsAFK("player") and true or false
+    return ns.Flag(UnitIsAFK, "player")
 end
 
 ---------------------------------------------------------------------------
