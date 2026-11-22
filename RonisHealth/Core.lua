@@ -333,6 +333,7 @@ function ns.Guard(fn, ...)
     if ok or reported then return ok end
     reported = true
     ns.db.lastError = tostring(err):sub(1, 2000)
+    ns.db.lastErrorAt = date("%Y-%m-%d %H:%M")
     ns.Print("hit an error; reminders keep running. Please report it with the text from /health error.")
     if geterrorhandler then pcall(geterrorhandler(), err) end
     return false
@@ -721,10 +722,14 @@ local function Slash(msg)
         for _, l in ipairs(ns.StatsLines()) do ns.Print(l) end
     elseif cmd == "error" then
         if ns.db.lastError then
+            ns.Print(("Last error, %s:"):format(ns.db.lastErrorAt or "before v0.5.1"))
             for l in ns.db.lastError:gmatch("[^\n]+") do ns.Print(l) end
         else
             ns.Print("No error recorded.")
         end
+    elseif cmd == "error-clear" then
+        ns.db.lastError, ns.db.lastErrorAt = nil, nil
+        ns.Print("Error cleared.")
     else
         for _, l in ipairs(HELP) do ns.Print(l) end
     end
