@@ -11,7 +11,10 @@ A Factoriopedia-style item window.
 - **Alt + Left-Click** an item anywhere (bags, bank, character sheet, loot,
   vendors, chat links, quest rewards, auction rows, Bagnon...) to inspect it.
   Action bar buttons are skipped because Alt-click there is self-cast.
-- Left: search box (finds any item by name or ID) plus **Bags / Quests / Recent / Browse** item grids.
+- Left: search box (finds any item by name or ID) plus **Bags / Quests / Recent / Browse / Boosts** item grids.
+  **Quests** lists what the quests in your log ask for (needs QuestieDB):
+  tradable items first, then the quest items only you can get, each under
+  its own header.
 - **Browse** (`/pedia browse`): every item in the game, plus every enchanting
   formula, narrowed by a filter panel docked beside the window. Category,
   type and slot first (Weapons / Two-Handed Axes, Armor / Plate / Head,

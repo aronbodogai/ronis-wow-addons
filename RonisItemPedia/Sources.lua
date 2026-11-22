@@ -219,18 +219,12 @@ end
 -- Quest IDs in the player's quest log.
 local function QuestLogIDs()
     local ids = {}
-    local n = (GetNumQuestLogEntries and GetNumQuestLogEntries())
-        or (C_QuestLog and C_QuestLog.GetNumQuestLogEntries and C_QuestLog.GetNumQuestLogEntries()) or 0
-    for i = 1, n do
-        local q, header
-        if GetQuestLogTitle then
-            local _, _, _, isHeader, _, _, _, questID = GetQuestLogTitle(i)
-            q, header = questID, isHeader
-        elseif C_QuestLog and C_QuestLog.GetInfo then
-            local info = C_QuestLog.GetInfo(i)
-            q, header = info and info.questID, info and info.isHeader
-        end
-        if not header and type(q) == "number" and q > 0 then ids[#ids + 1] = q end
+    -- Forever has only the C_QuestLog API (no GetQuestLogTitle)
+    if not (C_QuestLog and C_QuestLog.GetNumQuestLogEntries and C_QuestLog.GetInfo) then return ids end
+    for i = 1, C_QuestLog.GetNumQuestLogEntries() or 0 do
+        local info = C_QuestLog.GetInfo(i)
+        local q = info and info.questID
+        if info and not info.isHeader and type(q) == "number" and q > 0 then ids[#ids + 1] = q end
     end
     return ids
 end

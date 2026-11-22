@@ -980,6 +980,9 @@ function UI:GatherList()
             self.listExtra[link] = extra
         end
     end
+    -- groups under a header in the list (Quests): { [link] = group } and the
+    -- header of each group; search matches from elsewhere go under [0]
+    local groupOf, groupHeads = {}, nil
     if tab == "Bags" then
         for bag = 0, NUM_BAG_SLOTS or 4 do
             for slot = 1, ns.GetContainerNumSlots(bag) or 0 do
@@ -988,12 +991,27 @@ function UI:GatherList()
         end
         SortByQualityName(list)
     elseif tab == "Quests" then
-        -- items your current quests ask for that you could buy or be sent
+        -- items your current quests ask for: first the ones you could buy or
+        -- be sent, then the quest items only you can get (loot, quest givers)
+        local own = {}
         for _, e in ipairs(ns.QuestLogItems and ns.QuestLogItems() or {}) do
+            local link, extra = "item:" .. e.id, "Needed for: " .. table.concat(e.quests, ", ")
             if ns.IsTradable(e.id) then
-                add("item:" .. e.id, "Needed for: " .. table.concat(e.quests, ", "))
+                add(link, extra)
+                groupOf[link] = 1
+            elseif ns.ItemMeta(e.id) or ns.GetItemInfo(e.id) then
+                own[#own + 1] = { link, extra }
             end
         end
+        for _, o in ipairs(own) do
+            add(o[1], o[2])
+            groupOf[o[1]] = 2
+        end
+        groupHeads = {
+            [1] = "Tradable  |cff8c8c8cbuy or have them mailed|r",
+            [2] = "Not tradable  |cff8c8c8cget them yourself|r",
+            [0] = "Other items  |cff8c8c8cfrom the search|r",
+        }
     elseif tab == "Recent" then
         for _, l in ipairs(ns.db.history) do add(l) end
     end
@@ -1021,12 +1039,21 @@ function UI:GatherList()
             if total and total > #ids then self.searchMore = total - #ids end
         end
     end
+    -- a header where the group changes (the list is in group order)
+    if groupHeads then
+        local heads, last = {}, nil
+        for i, l in ipairs(list) do
+            local g = groupOf[l] or 0
+            if g ~= last then heads[i], last = groupHeads[g], g end
+        end
+        self.listHeads = heads
+    end
     return list
 end
 
 local EMPTY_TEXT = {
     Bags = "Your bags are empty.",
-    Quests = "No tradable items needed by the quests in your quest log.",
+    Quests = "No items needed by the quests in your quest log.",
     Recent = "Items you inspect show up here.",
     Browse = "Nothing matches these filters.",
     Boosts = "Nothing for this class and level.",

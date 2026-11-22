@@ -56,6 +56,9 @@
   spawn, as OneForAll does, besides Questie's spawn pins. The pin only shows
   on its own zone's map; hover it for the name and coordinates, click it to
   remove it. In combat the map isn't opened, but the place is still marked.
+- The **Quests** tab also lists the quest items you can't trade (Gnoll Paw
+  and other loot), under their own **Not tradable** header below the
+  tradable ones. Search keeps the two groups apart.
 - The "(known)" mark on recipes asks the game's spellbook. Before, this
   check never ran on Forever (it has no IsPlayerSpell).
 

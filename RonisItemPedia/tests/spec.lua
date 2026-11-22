@@ -727,4 +727,48 @@ return function(T)
         T.ok(m._shown, "marked in combat too, for when the map opens")
         T.ok(not wm._shown, "the map is not opened in combat")
     end)
+
+    ---------------------------------------------------------------------------
+    -- Quests tab
+    ---------------------------------------------------------------------------
+    T.test("quests tab: tradable items first, quest items apart", function()
+        local S = T.Login()
+        -- two quests: Linen Cloth (tradable) and Gnoll Paw (quest item)
+        local quests = {
+            [101] = { name = "Cloth for the Tailor", objectives = { nil, nil, { { 2589, 10 } } } },
+            [102] = { name = "Paws Off", objectives = { nil, nil, { { 725, 8 } } } },
+        }
+        S.env.QuestDB = { Get = function(id, key) return quests[id] and quests[id][key] end }
+        S.env.C_QuestLog.GetNumQuestLogEntries = function() return 2 end
+        S.env.C_QuestLog.GetInfo = function(i) return { questID = 100 + i, isHeader = false } end
+        S.Slash("/pedia", "")
+        local UI = S.ns.UI
+        for _, t in ipairs(UI.tabs) do
+            if t.tabName == "Quests" then t._scripts.OnClick(t) end
+        end
+        S.Advance(1)
+        local function Plain(t) return (t:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
+        T.eq(table.concat(T.List(S), ","), "item:2589,item:725", "tradable first, then quest items")
+        T.eq(Plain(UI.listHeads[1]), "Tradable  buy or have them mailed", "first header")
+        T.eq(Plain(UI.listHeads[2]), "Not tradable  get them yourself", "second header")
+        T.eq(UI.listExtra["item:725"], "Needed for: Paws Off", "tooltip names the quest")
+        local shown = 0
+        for _, h in ipairs(UI.listHeadTexts) do
+            if h._shown then shown = shown + 1 end
+        end
+        T.eq(shown, 2, "two header texts")
+        -- the search keeps the groups; other matches come after
+        S.Type(UI.search, "paw")
+        S.Advance(1)
+        local list = T.List(S)
+        T.eq(list[1], "item:725", "Gnoll Paw first")
+        T.eq(Plain(UI.listHeads[1]), "Not tradable  get them yourself", "its group header")
+        T.ok(#list > 1 and Plain(UI.listHeads[2]) == "Other items  from the search", "other paws under their own header")
+        -- the other tabs have no headers
+        for _, t in ipairs(UI.tabs) do
+            if t.tabName == "Recent" then t._scripts.OnClick(t) end
+        end
+        S.Advance(1)
+        T.ok(UI.listHeads == nil, "no headers on Recent")
+    end)
 end
