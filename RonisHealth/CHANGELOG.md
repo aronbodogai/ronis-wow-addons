@@ -7,7 +7,9 @@
   line with squat sets, dungeons and a one-word verdict. A play day now runs
   06:00 to 06:00, so a late night counts as the evening it started in.
 - Fixed: one error could stop all reminders (and the summary after a
-  dungeon) until the next /reload. The clock now keeps going, and the first
+  dungeon) until the next /reload. The error was reading your buffs while
+  the game keeps them secret (in combat and in instances); Health now
+  skips the check then. The clock now keeps going, and the first
   error is reported once; `/health error` shows it so you can send it in.
 - During the 20-second eye countdown, touching the keyboard or mouse (or
   walking) adds 2 seconds back, never past 20: you were looking at the

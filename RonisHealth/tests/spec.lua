@@ -999,6 +999,25 @@ return function(T)
         ok(p > 9 * MIN and p < 11 * MIN, "new day at 06:00: " .. p)
     end)
 
+    test("secret buffs (combat, instances) are not read and cause no error", function()
+        local S = T.Login()
+        S.Advance(31 * MIN)
+        S.secretAuras = true
+        S.SetAuras({ "Cozy Fire" })
+        S.Advance(5)
+        ok(not T.Shown(S, "squat"), "campfire not seen while buffs are secret")
+        eq(S.ns.db.lastError, nil, "no error")
+        S.secretAuras = false
+        S.Advance(2)
+        ok(T.Shown(S, "squat"), "seen once they can be read")
+        -- the client says not secret but the read still fails
+        T.Card(S, "squat").skip:Click()
+        S.SetAuras({})
+        S.auraErrors = true
+        S.Advance(60)
+        eq(S.ns.db.lastError, nil, "a failing read is skipped too")
+    end)
+
     test("bedtime waits for a fight to end", function()
         local S = T.Login({ epoch = At(22, 59) }, BED_ON)
         S.SetCombat(true)

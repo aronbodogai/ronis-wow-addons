@@ -183,10 +183,18 @@ if hooksecurefunc and C_TradeSkillUI and C_TradeSkillUI.CraftRecipe then
     end)
 end
 
+-- The client hides some values ("secret") in combat and instances; reading
+-- or comparing them from an addon is an error.
+local function Secret(v)
+    return issecretvalue ~= nil and v ~= nil and issecretvalue(v) or false
+end
+ns.Secret = Secret
+
 -- seconds the batch will take, from the cast that just started
 function ns.CraftBatchTime(count)
     if not UnitCastingInfo then return nil end
-    local _, _, _, startMS, endMS = UnitCastingInfo("player")
+    local ok, _, _, _, startMS, endMS = pcall(UnitCastingInfo, "player")
+    if not ok or Secret(startMS) or Secret(endMS) then return nil end
     if not (startMS and endMS) or endMS <= startMS then return nil end
     local cast = (endMS - startMS) / 1000
     return math.floor(count * cast + (count - 1) * ns.CRAFT_GAP + 0.5)
@@ -283,13 +291,27 @@ local function AuraMoment(name)
 end
 ns.AuraMoment = AuraMoment
 
+-- Buffs are secret in combat and (on this client) often in instances:
+-- then nothing is read and what we knew stays as it was.
+local function AurasHidden()
+    if ns.InCombat() then return true end
+    if C_Secrets and C_Secrets.ShouldAurasBeSecret then
+        local ok, secret = pcall(C_Secrets.ShouldAurasBeSecret)
+        if not ok or secret then return true end
+    end
+    return false
+end
+
 local function ScanAuras()
+    if not (C_UnitAuras and C_UnitAuras.GetAuraDataByIndex) or AurasHidden() then return {} end
     local now = {}
-    if C_UnitAuras and C_UnitAuras.GetAuraDataByIndex then
-        for i = 1, 80 do
-            local a = C_UnitAuras.GetAuraDataByIndex("player", i, "HELPFUL")
-            if not a then break end
-            local m = AuraMoment(a.name)
+    for i = 1, 80 do
+        local ok, a = pcall(C_UnitAuras.GetAuraDataByIndex, "player", i, "HELPFUL")
+        if not ok then return {} end -- hidden after all: try again next second
+        if not a then break end
+        local name = a.name
+        if not Secret(name) then
+            local m = AuraMoment(name)
             if m then now[m] = true end
         end
     end

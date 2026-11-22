@@ -410,8 +410,14 @@ function mock.NewSession(opts)
     end
 
     -- Buffs on the player: S.SetAuras({ "Cozy Fire", ... })
+    -- S.secretAuras: the client hides buffs (combat, instances)
+    env.C_Secrets = { ShouldAurasBeSecret = function() return S.secretAuras or false end }
+    env.issecretvalue = function() return false end
     env.C_UnitAuras = {
         GetAuraDataByIndex = function(unit, i)
+            if S.secretAuras or S.auraErrors then
+                error("GetAuraDataByIndex(): Auras cannot be accessed when secret while tainted by 'RonisHealth'")
+            end
             local name = unit == "player" and S.auras[i]
             if name then return { name = name, spellId = 1000 + i } end
             return nil
