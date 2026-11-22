@@ -1,25 +1,11 @@
 # Roni's Health
 
-## Unreleased
+## v0.5.0
 
 - **Bedtime dashboard:** bedtime cards show your day in four tiles that count
   up: time played (not counting AFK), squats, eye breaks and skips, plus a
-  line with squat sets, dungeons and a one-word verdict. A play day now runs
+  line with squat sets, dungeons and a short verdict. A play day now runs
   06:00 to 06:00, so a late night counts as the evening it started in.
-- Fixed: one error could stop all reminders (and the summary after a
-  dungeon) until the next /reload. The error was reading your buffs while
-  the game keeps them secret (in combat and in instances); Health now
-  skips the check then. The clock now keeps going, and the first
-  error is reported once; `/health error` shows it so you can send it in.
-- During the 20-second eye countdown, touching the keyboard or mouse (or
-  walking) adds 2 seconds back, never past 20: you were looking at the
-  screen. Counted at most once a second.
-- Going AFK restarts the eye timer right away (the game flags you AFK after
-  5 minutes without input, so your eyes had their rest) and closes an open
-  eye card. Squat timers still only pause.
-- Bedtime cards came only while you were not AFK; now they come on time even
-  when the game has flagged you AFK. The options status says when the break
-  clocks are stopped because you are AFK.
 - **Skipping adds up.** After two skips in a row, the next eye or squat card
   gets an orange line under its title: how many you skipped, and one of a
   dozen short nudges picked at random. Bedtime does the same after two
@@ -27,6 +13,22 @@
   **Not tonight**) ends the run; snoozing doesn't count as a skip.
 - **Bedtime is on by default**, also for anyone who had v0.4.0 (where it
   was off). Turn it off in the options or with `/health bed off`.
+- Shorter bedtime cards; the repeats every 10 minutes just say "Time to log
+  off."
+- During the 20-second eye countdown, touching the keyboard or mouse (or
+  walking) adds 2 seconds back, never past 20: you were looking at the
+  screen. Counted at most once a second.
+- Going AFK restarts the eye timer right away (the game flags you AFK after
+  5 minutes without input, so your eyes had their rest) and closes an open
+  eye card. Squat timers still only pause.
+- Fixed: reminders, bedtime and the summary after a dungeon could stop until
+  the next /reload. Health read your buffs while the game keeps them secret
+  (in combat and in instances), which is an error; it now skips that check
+  then. The clock also keeps going if anything else goes wrong, reports the
+  first error once, and `/health error` shows it so you can send it in.
+- Fixed: bedtime cards waited while the game had you flagged AFK. The
+  options status now says when the break clocks are stopped because you are
+  AFK.
 - Options: the bedtime row reads "Bedtime from" so the label no longer runs
   under the time buttons.
 
