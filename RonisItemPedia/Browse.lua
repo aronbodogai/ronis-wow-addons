@@ -23,7 +23,7 @@ local ID, CLASS, SUB, INV, ILVL, REQ, FLAGS, V1, V2, V3, V4, STATS, REQUIRES = 1
 -- flags (tools/gen_item_browse.js)
 local F = {
     USE = 1, EQUIP = 2, PROC = 4, SET = 8, ENCHANT = 16, TEMP_ENCHANT = 32,
-    HEALS = 64, MANA = 128, BUFF = 256, LEARN = 512,
+    HEALS = 64, MANA = 128, BUFF = 256, LEARN = 512, UTILITY = 1024,
 }
 
 local function Has(mask, bit)
@@ -104,9 +104,10 @@ local SLOT_ORDER = { 1, 2, 3, 16, 5, 4, 19, 9, 10, 6, 7, 8, 11, 12, 13, 21, 22, 
 
 -- Enchant slot groups (bit mask in the data)
 local ENCHANT_SLOTS = {
-    { 1, "Head" }, { 2, "Shoulder" }, { 4, "Back" }, { 8, "Chest" }, { 16, "Wrist" }, { 32, "Hands" },
-    { 64, "Waist" }, { 128, "Legs" }, { 256, "Feet" }, { 512, "Weapon" }, { 1024, "Two-Hand Weapon" },
-    { 2048, "Shield" }, { 4096, "Ranged" },
+    { 1, "Head" }, { 8192, "Neck" }, { 2, "Shoulder" }, { 4, "Back" }, { 8, "Chest" }, { 16, "Wrist" },
+    { 32, "Hands" }, { 64, "Waist" }, { 128, "Legs" }, { 256, "Feet" }, { 32768, "Finger" },
+    { 512, "Weapon" }, { 1024, "Two-Hand Weapon" }, { 2048, "Shield" }, { 16384, "Off-hand" },
+    { 4096, "Ranged" },
 }
 
 ---------------------------------------------------------------------------
@@ -471,7 +472,7 @@ function B:Matches(st, query)
     local priceMin, priceMax = Copper(st.priceMin), Copper(st.priceMax)
     local usePrice = (priceMin or priceMax or st.priced) and B.PriceSources() ~= nil
     local need = {}
-    for _, flag in ipairs({ "proc", "use", "equip", "set", "heals", "mana", "buff" }) do
+    for _, flag in ipairs({ "proc", "use", "equip", "set", "heals", "mana", "buff", "utility" }) do
         if st[flag] and B.FieldShown(flag, key) then need[#need + 1] = F[flag:upper()] end
     end
     local stats = {}
@@ -820,6 +821,7 @@ local SHOWN = {
     use = GEAR, equip = GEAR, set = GEAR,
     restores = Cats("consumable"),
     heals = Cats("consumable"), mana = Cats("consumable"), buff = Cats("consumable"),
+    utility = Cats("all", "armor", "consumable"),
     stats = Cats("all", "weapon", "armor", "consumable", "enchant"),
     character = true, usable = true, myLevel = true, tradable = true, crafted = true,
     auction = true, price = true, priced = true,
@@ -1113,6 +1115,7 @@ function B:CreateFields()
     Flag("heals", "Restores health")
     Flag("mana", "Restores mana")
     Flag("buff", "Gives a stat buff")
+    Flag("utility", "Utility effect","Water breathing, water walking, slow fall, invisibility, speed, Free Action, cures and damage absorbs: potions, elixirs and gadgets.")
 
     Header("auction", "Auction house")
     Range("price", "Price (gold)")
@@ -1327,7 +1330,7 @@ end)
 B.F, B.Has, B.N, B.SetOf = F, Has, N, Set
 B.FIELD = {
     ID = ID, CLASS = CLASS, SUB = SUB, INV = INV, ILVL = ILVL, REQ = REQ, FLAGS = FLAGS,
-    V1 = V1, V2 = V2, STATS = STATS, REQUIRES = REQUIRES,
+    V1 = V1, V2 = V2, V3 = V3, STATS = STATS, REQUIRES = REQUIRES,
 }
 B.Usable, B.ReadPlayer, B.SkillReq = Usable, ReadPlayer, SkillReq
 B.WEAPON_OK, B.ARMOR_OK, B.ENCHANT_SLOTS = WEAPON_OK, ARMOR_OK, ENCHANT_SLOTS

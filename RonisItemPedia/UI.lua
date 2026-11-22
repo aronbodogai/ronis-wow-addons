@@ -14,6 +14,7 @@ local CW       = RW - 32             -- detail content width
 local SEARCH_LIMIT = 100               -- most search results shown from all items
 local COLS     = 5                   -- left grid columns
 local CELL     = 42                  -- left grid cell (slot 38 + gap)
+local LIST_HEAD = 20                 -- group header above a run of the grid (Boosts)
 local TABS     = { "Bags", "Quests", "Recent", "Browse", "Boosts" }
 
 local UI = { stack = {}, pos = 0, sections = {}, nsec = 0, listSlots = {} }
@@ -802,7 +803,9 @@ function UI:Create()
         f:StopMovingOrSizing()
         local p, _, _, x, y = f:GetPoint()
         ns.db.pos = { p, x, y }
-        if ns.Browse then ns.Browse:Anchor() end -- the filter panel flips sides near the screen edge
+        -- the filter panels flip sides near the screen edge
+        if ns.Browse then ns.Browse:Anchor() end
+        if ns.Boosts then ns.Boosts:Anchor() end
     end)
 
     local title = bar:CreateFontString(nil, "OVERLAY", "GameFontNormal")
@@ -953,6 +956,7 @@ end
 function UI:GatherList()
     local tab, list, seen = ns.db.tab, {}, {}
     self.listExtra = {}
+    self.listHeads = nil -- { [index] = group header } (Boosts)
     self.browseMore = nil
     if tab == "Browse" then
         -- every item already: the search box only narrows the filtered list
@@ -962,8 +966,9 @@ function UI:GatherList()
         return links
     end
     if tab == "Boosts" then
-        local links, extra = ns.Boosts:Links(self.search:GetText())
+        local links, extra, heads = ns.Boosts:Links(self.search:GetText())
         self.listExtra = extra
+        self.listHeads = heads
         self.searchMore = nil
         return links
     end
@@ -1042,21 +1047,44 @@ function UI:RefreshList()
     local browsing = ns.db.tab == "Browse"
     local boosting = ns.db.tab == "Boosts"
     if browsing then ns.Browse:ShowPanel() else ns.Browse:HidePanel() end
+    if boosting then ns.Boosts:ShowPanel() else ns.Boosts:HidePanel() end
     self.search.hint:SetText(SEARCH_HINT[ns.db.tab] or "Search any item: name or ID...")
 
     local list = self:GatherList()
     self.firstResult = list[1]
     local curKey = ns.LinkKey(self.stack[self.pos])
     local x0 = (LW - 32 - COLS * CELL) / 2 + 2
+    local heads, nh = self.listHeads, 0
+    self.listHeadTexts = self.listHeadTexts or {}
+    local y, col = 0, 0
     for i, link in ipairs(list) do
         local b = self.listSlots[i]
         if not b then
             b = ns.CreateSlot(self.listChild, 38)
             self.listSlots[i] = b
         end
-        local col, row = (i - 1) % COLS, math.floor((i - 1) / COLS)
+        -- a group header starts a new row
+        if heads and heads[i] then
+            if col > 0 then y, col = y + CELL, 0 end
+            nh = nh + 1
+            local h = self.listHeadTexts[nh]
+            if not h then
+                h = self.listChild:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+                h:SetJustifyH("LEFT")
+                h:SetWordWrap(false)
+                h:SetWidth(LW - 40)
+                self.listHeadTexts[nh] = h
+            end
+            h:ClearAllPoints()
+            h:SetPoint("TOPLEFT", x0, -y - 4)
+            h:SetText(heads[i])
+            h:Show()
+            y = y + LIST_HEAD
+        end
         b:ClearAllPoints()
-        b:SetPoint("TOPLEFT", x0 + col * CELL, -row * CELL)
+        b:SetPoint("TOPLEFT", x0 + col * CELL, -y)
+        col = col + 1
+        if col == COLS then y, col = y + CELL, 0 end
         local spell = link:match("^spell:(%d+)")
         if spell then
             ns.SetSlotSpell(b, tonumber(spell), nil, true, ns.LinkKey(link) == curKey)
@@ -1068,16 +1096,17 @@ function UI:RefreshList()
         end
     end
     for i = #list + 1, #self.listSlots do self.listSlots[i]:Hide() end
-    local rows = math.ceil(#list / COLS)
+    for i = nh + 1, #self.listHeadTexts do self.listHeadTexts[i]:Hide() end
+    if col > 0 then y = y + CELL end
     self.listMore:ClearAllPoints()
-    self.listMore:SetPoint("TOP", 0, -rows * CELL - 4)
+    self.listMore:SetPoint("TOP", 0, -y - 4)
     self.listMore:SetText(self.searchMore and ("...and " .. self.searchMore .. " more, type more letters") or "")
     self.listMore:SetShown(self.searchMore ~= nil)
     self.moreButton:ClearAllPoints()
-    self.moreButton:SetPoint("TOP", 0, -rows * CELL - 2)
+    self.moreButton:SetPoint("TOP", 0, -y - 2)
     self.moreButton:SetText(self.browseMore and ("Show more (" .. self.browseMore .. " left)") or "")
     self.moreButton:SetShown(self.browseMore ~= nil)
-    self.listChild:SetHeight(math.max(1, rows * CELL + ((self.searchMore or self.browseMore) and 28 or 0)))
+    self.listChild:SetHeight(math.max(1, y + ((self.searchMore or self.browseMore) and 28 or 0)))
 
     local query = self.search:GetText() or ""
     self.listEmpty:SetText((query ~= "" and not browsing and not boosting) and "No matches." or EMPTY_TEXT[ns.db.tab])

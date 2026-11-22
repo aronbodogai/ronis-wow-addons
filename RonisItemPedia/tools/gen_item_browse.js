@@ -62,8 +62,22 @@ const JUNK = /^(Monster - |OLD|TEST|Test |QA|DEPRECATED|Deprecated|zz|Unused|\[P
 // --- flags (keep in sync with Browse.lua) -----------------------------------
 const F = {
   USE: 1, EQUIP: 2, PROC: 4, SET: 8, ENCHANT: 16, TEMP_ENCHANT: 32,
-  HEALS: 64, MANA: 128, BUFF: 256, LEARN: 512,
+  HEALS: 64, MANA: 128, BUFF: 256, LEARN: 512, UTILITY: 1024,
 };
+// Utility effects of a Use: spell, as a mask in v3 (keep in sync with Boosts.lua)
+const UT = {
+  BREATH: 1, WATER_WALK: 2, SLOW_FALL: 4, INVIS: 8, DETECT_INVIS: 16, DETECT_STEALTH: 32, SWIM: 64,
+  SPEED: 128, FREE_ACTION: 256, PHYS_IMMUNE: 512, IMMUNE: 1024, CURE_POISON: 2048, CURE_DISEASE: 4096,
+  CURE_CURSE: 8192, CURE_MAGIC: 16384, DETECT_UNDEAD: 32768, DETECT_DEMON: 65536, FEAR_IMMUNE: 131072,
+  ABSORB: 262144, // any damage; one school: the bits below
+  ABSORB_HOLY: 524288, ABSORB_FIRE: 1048576, ABSORB_NATURE: 2097152, ABSORB_FROST: 4194304,
+  ABSORB_SHADOW: 8388608, ABSORB_ARCANE: 16777216,
+};
+const ABSORB_SCHOOL = { 2: UT.ABSORB_HOLY, 4: UT.ABSORB_FIRE, 8: UT.ABSORB_NATURE, 16: UT.ABSORB_FROST,
+  32: UT.ABSORB_SHADOW, 64: UT.ABSORB_ARCANE };
+// dispel type -> cure (7: all of them)
+const CURE = { 1: UT.CURE_MAGIC, 2: UT.CURE_CURSE, 3: UT.CURE_DISEASE, 4: UT.CURE_POISON,
+  7: UT.CURE_MAGIC | UT.CURE_CURSE | UT.CURE_DISEASE | UT.CURE_POISON };
 
 // --- stats ------------------------------------------------------------------
 // Item stat types are the client's own ITEM_MOD ids. Ids 200+ are ours, for
@@ -194,13 +208,48 @@ function classifySpell(spellID, consumable, depth = 0, out = { stats: new Map(),
   return out;
 }
 
+// Utility effects of a spell (UT mask): what it does besides stats and
+// restoring. Follows triggered spells one level (Restorative Potion, Well Fed).
+function utilityOf(spellID, depth = 0) {
+  let u = 0;
+  for (const e of spellEffects.get(spellID) || []) {
+    const effect = num(e.Effect), aura = num(e.EffectAura), misc = num(e.EffectMiscValue_0);
+    const pts = num(e.EffectBasePointsF), trigger = num(e.EffectTriggerSpell);
+    if (trigger && depth < 1 && (effect === 64 || aura === 23 || aura === 227)) u |= utilityOf(trigger, depth + 1);
+    if (effect === 38) u |= CURE[misc] || 0;
+    if (effect !== 6 && effect !== 35 && effect !== 65) continue;
+    switch (aura) {
+      case 82: u |= UT.BREATH; break;
+      case 104: u |= UT.WATER_WALK; break;
+      case 105: u |= UT.SLOW_FALL; break;
+      case 18: u |= UT.INVIS; break;
+      case 19: u |= UT.DETECT_INVIS; break;
+      case 17: u |= UT.DETECT_STEALTH; break;
+      case 58: if (pts > 0) u |= UT.SWIM; break;
+      case 31: case 129: if (pts > 0) u |= UT.SPEED; break;
+      case 77: // mechanic immunity: root, snare, stun (Free Action); fear
+        if (misc === 7 || misc === 11 || misc === 12) u |= UT.FREE_ACTION;
+        else if (misc === 5) u |= UT.FEAR_IMMUNE;
+        break;
+      case 39: // school immunity: physical (Limited Invulnerability), all (Petrification)
+        if ((misc & 127) === 127) u |= UT.IMMUNE;
+        else if (misc & 1) u |= UT.PHYS_IMMUNE;
+        break;
+      case 44: if (misc === 6) u |= UT.DETECT_UNDEAD; else if (misc === 3) u |= UT.DETECT_DEMON; break;
+      case 69: u |= ABSORB_SCHOOL[misc] || UT.ABSORB; break;
+    }
+  }
+  return u;
+}
+
 // Enchant slots, as a mask of slot groups (keep in sync with Browse.lua).
 const SLOT = {
   HEAD: 1, SHOULDER: 2, BACK: 4, CHEST: 8, WRIST: 16, HANDS: 32, WAIST: 64, LEGS: 128, FEET: 256,
-  WEAPON: 512, TWOHAND: 1024, SHIELD: 2048, RANGED: 4096,
+  WEAPON: 512, TWOHAND: 1024, SHIELD: 2048, RANGED: 4096, NECK: 8192, OFFHAND: 16384, FINGER: 32768,
 };
 const INV_SLOT = { 1: SLOT.HEAD, 3: SLOT.SHOULDER, 16: SLOT.BACK, 5: SLOT.CHEST, 20: SLOT.CHEST, 9: SLOT.WRIST,
-  10: SLOT.HANDS, 6: SLOT.WAIST, 7: SLOT.LEGS, 8: SLOT.FEET, 14: SLOT.SHIELD };
+  10: SLOT.HANDS, 6: SLOT.WAIST, 7: SLOT.LEGS, 8: SLOT.FEET, 14: SLOT.SHIELD, 2: SLOT.NECK, 23: SLOT.OFFHAND,
+  11: SLOT.FINGER };
 const ONE_HAND = [0, 4, 7, 13, 15], TWO_HAND = [1, 5, 6, 8, 10, 17], RANGED = [2, 3, 18];
 const ARMOR_SLOTS = SLOT.HEAD | SLOT.SHOULDER | SLOT.BACK | SLOT.CHEST | SLOT.WRIST | SLOT.HANDS | SLOT.WAIST | SLOT.LEGS | SLOT.FEET;
 
@@ -322,6 +371,7 @@ for (const s of sparse) {
   let flags = 0;
   const stats = new Map();
   let v1 = 0, v2 = 0, v3 = 0, v4 = 0;
+  let util = 0;
 
   // stats from the item's own stat list
   const points = budget(ilvl, quality, inv);
@@ -340,6 +390,7 @@ for (const s of sparse) {
     const trig = num(e.TriggerType), spell = num(e.SpellID);
     if (trig === 0 || trig === 5) {
       flags |= F.USE;
+      util |= utilityOf(spell);
       const ench = enchantSpell(spell);
       if (ench) {
         flags |= ench.flags;
@@ -366,6 +417,8 @@ for (const s of sparse) {
     }
   }
   if (num(s.ItemSet) > 0) flags |= F.SET;
+  // weapons keep v3 for damage; recipes and quest items are no boosts
+  if (util && ![2, 9, 12].includes(cls)) { flags |= F.UTILITY; v3 = util; }
 
   if (cls === 2 && num(s.ItemDelay) > 0) {
     const dps = weaponDPS(it, s, ilvl, quality, inv);
@@ -423,7 +476,8 @@ res.push("--     v1, v2, v3, v4, stats, requires }");
 res.push("-- v1-v4: weapons DPS x10, speed (ms), min and max damage; armor: armor;");
 res.push("--   ammo: DPS x10; bags and quivers: slots; enchanting items: slot mask and");
 res.push("--   weapon subclass mask (0 = any);");
-res.push("--   recipes: the spell taught.");
+res.push("--   recipes: the spell taught; v3 of items with a utility Use: (water");
+res.push("--   breathing, slow fall...): what it does, as a mask (see Boosts.lua).");
 res.push("-- stats: { statType, value, ... }; requires: { classMask, raceMask, skillID,");
 res.push("--   skillRank, factionID, standing }. Trailing zeros are left out.");
 res.push("function ns.LoadBrowseData() return {");

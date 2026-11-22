@@ -462,14 +462,15 @@ return function(T)
         T.ok(T.Has(S, "item:8173"), "Thick Armor Kit in the list")
         T.ok(not T.Has(S, "item:4265"), "only the best of each family")
         T.eq(UI.hdrName._text, "Boosts for a level 34 Warrior", "page title")
-        local armor = FindSection(S, "Armor (")
-        T.ok(armor, "armor section")
+        local armor = FindSection(S, "Chest: enchant or armor kit (")
+        T.ok(armor, "chest section: enchant or armor kit")
         local text = SectionText(armor)
         T.ok(text:find("Armor Kit", 1, true), "armor kit row")
         T.ok(text:find("45s", 1, true), "Thick Armor Kit price")
         T.ok(text:find("18s", 1, true), "Heavy Armor Kit price beside it")
         T.ok(text:find("Lv 40", 1, true), "next one at level 40")
-        T.ok(FindSection(S, "Weapon ("), "weapon section")
+        T.ok(FindSection(S, "Stone, oil or poison ("), "stones section")
+        T.ok(FindSection(S, "Weapon enchant ("), "weapon enchants are their own section")
 
         S.Type(UI.search, "mage 40")
         S.Advance(1)
@@ -509,6 +510,171 @@ return function(T)
         T.ok(alt, "alternatives on the formula page")
         T.ok(SectionText(alt):find("mats", 1, true), "reagent cost shown")
     end)
+
+    T.test("boosts: slot filter panel narrows the list and the page", function()
+        local S = T.Login({ class = "WARRIOR", level = 34 })
+        S.Slash("/pedia", "boosts")
+        S.Advance(1)
+        local Bo, UI = S.ns.Boosts, S.ns.UI
+        local panel = S.env.RonisItemPediaBoostsPanel
+        T.ok(panel and panel._shown, "slot panel beside the window")
+        local function SlotCheck(label)
+            for _, c in ipairs(Bo.checks) do
+                if c.slot.label == label then return c end
+            end
+            error("no slot check " .. label, 2)
+        end
+        local wrist = SlotCheck("Wrist")
+        T.ok((wrist.Text._text or ""):find("Wrist  |cff8c8c8c%d+|r"), "wrist shows a count")
+        T.ok(Bo.counts[16] > 0, "something goes on the wrist")
+        local all = #T.List(S)
+
+        wrist:Click()
+        S.Advance(1)
+        local list = T.List(S)
+        T.ok(#list > 0 and #list < all, "fewer boosts")
+        T.ok(not T.Has(S, "item:8173"), "armor kits do not go on the wrist")
+        for _, link in ipairs(list) do
+            local fam = Bo:FamilyOf(link)
+            T.ok(Bo.MatchesSlots(fam, { [16] = true }), link .. " goes on the wrist")
+        end
+        T.ok(UI.hdrSub._text:find("Only: Wrist", 1, true), "page says what it shows")
+        T.ok(not FindSection(S, "Potions ("), "no potions with a slot checked")
+
+        SlotCheck("Chest"):Click()
+        S.Advance(1)
+        T.ok(T.Has(S, "item:8173"), "Thick Armor Kit goes on the chest")
+        SlotCheck("No slot: elixirs, food, potions..."):Click()
+        S.Advance(1)
+        T.ok(FindSection(S, "Potions ("), "consumables with No slot")
+        T.ok(UI.hdrSub._text:find("Only: Chest, Wrist, No slot", 1, true), "all three named, in slot order")
+
+        -- saved, and Clear shows everything again
+        local saved = T.Logout(S)
+        local S2 = T.Login({ class = "WARRIOR", level = 34 }, saved)
+        S2.Slash("/pedia", "boosts")
+        S2.Advance(1)
+        local Bo2 = S2.ns.Boosts
+        T.ok(Bo2.checks[6]:GetChecked(), "wrist still checked")
+        Bo2.clear:Click()
+        S2.Advance(1)
+        T.eq(#T.List(S2), all, "Clear: every boost again")
+        S2.ns.UI.tabs[1]._scripts.OnClick(S2.ns.UI.tabs[1])
+        T.ok(not S2.env.RonisItemPediaBoostsPanel._shown, "panel hidden on other tabs")
+    end)
+
+    T.test("boosts: neck, off-hand and finger enchants have their own slot", function()
+        local S = T.Login({ class = "WARRIOR", level = 60 })
+        local Bo = S.ns.Boosts
+        local labels = {}
+        for _, fam in ipairs(Bo:Families()) do labels[fam.label] = fam end
+        local neck
+        for label, fam in pairs(labels) do
+            if label:find("^Neck %- ") then neck = fam end
+        end
+        T.ok(neck, "a neck enchant family")
+        T.eq(neck.slots, 8192, "neck only, not every armor slot")
+    end)
+
+    T.test("boosts: grouped by what you pick one of", function()
+        local S = T.Login({ class = "WARRIOR", level = 34 })
+        S.Slash("/pedia", "boosts")
+        S.Advance(1)
+        local Bo, UI = S.ns.Boosts, S.ns.UI
+        local list, heads = T.List(S), UI.listHeads
+        local function Plain(t) return (t:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
+        local labels, shown = {}, 0
+        for i in pairs(heads) do labels[#labels + 1] = Plain(heads[i]) end
+        for _, h in ipairs(UI.listHeadTexts) do
+            if h._shown then shown = shown + 1 end
+        end
+        T.eq(shown, #labels, "a header text per group")
+        local joined = table.concat(labels, "|")
+        for _, want in ipairs({ "Weapon enchant  pick one", "Stone, oil or poison  pick one",
+            "Chest: enchant or armor kit  pick one", "Elixirs  these stack", "Potions  pick one" }) do
+            T.ok(joined:find(want, 1, true), "header " .. want)
+        end
+        -- the group an item is listed under: the last header before it
+        local function GroupOf(link)
+            for i, l in ipairs(list) do
+                if l == link then
+                    for j = i, 1, -1 do
+                        if heads[j] then return Plain(heads[j]) end
+                    end
+                end
+            end
+        end
+        T.eq(GroupOf("item:7964"), "Stone, oil or poison  pick one", "Solid Sharpening Stone")
+        local kits = 0
+        for _, l in ipairs(list) do
+            if l == "item:8173" then kits = kits + 1 end
+        end
+        T.eq(kits, 4, "armor kit under chest, hands, legs and feet")
+        local fam = Bo:FamilyOf("item:8173")
+        T.eq(table.concat(Bo.ExGroups(fam), ","), "s8,s32,s128,s256", "kit groups")
+        -- with the Chest slot checked, the kit shows once
+        for _, c in ipairs(Bo.checks) do
+            if c.slot.label == "Chest" then c:Click() end
+        end
+        S.Advance(1)
+        kits = 0
+        for _, l in ipairs(T.List(S)) do
+            if l == "item:8173" then kits = kits + 1 end
+        end
+        T.eq(kits, 1, "only under Chest")
+        -- "Enchant Chest - Stats" is all stats, not agility
+        local stats
+        for _, f in ipairs(Bo:Families()) do
+            if f.label == "Chest - All Stats" then stats = f end
+        end
+        T.ok(stats and #stats.members >= 2, "chest all stats enchants")
+        T.ok(Bo.Effect(stats.members[1], stats):find("All Stats", 1, true), "effect says all stats")
+    end)
+
+    T.test("boosts: utility potions, elixirs and gadgets for every class", function()
+        local S = T.Login({ class = "MAGE", level = 40 })
+        local Bo = S.ns.Boosts
+        local picks = Bo:Picks(Bo:Context(""))
+        local breath = Pick(picks, "Water Breathing elixirs")
+        T.ok(breath, "water breathing")
+        T.eq(breath.best[1], 18294, "Greater Water Breathing at 40")
+        T.eq(Ids(breath.alts), "5996", "the plain one is the cheaper one")
+        T.eq(Pick(picks, "Water Walking elixirs").best[1], 8827, "Water Walking")
+        local speed = Pick(picks, "Speed potions")
+        T.eq(S.ns.Browse:Name(speed.best), "Swiftness Potion", "Swiftness Potion")
+        T.eq(#speed.alts, 0, "copies of the same potion are no weaker alternatives")
+        T.eq(Pick(picks, "Free Action potions").best[1], 5634, "Free Action Potion")
+        T.eq(Pick(picks, "Invisibility potions").best[1], 9172, "Invisibility Potion")
+        T.eq(Pick(picks, "Fire Protection potions").best[1], 6049, "Fire Protection Potion")
+        T.eq(Pick(picks, "Cure Magic, Curse, Disease and Poison potions").best[1], 9030, "Restorative Potion")
+        T.ok(Pick(picks, "Slow Fall items"), "slow fall")
+        T.eq(Bo.UtilText(2048 + 4096), "Cure Disease and Poison", "cure text")
+        -- groups: potions share the cooldown, the rest stack
+        T.eq(table.concat(Bo.ExGroups(Bo:FamilyOf("item:2459")), ","), "upotion", "utility potion")
+        T.eq(table.concat(Bo.ExGroups(Bo:FamilyOf("item:5996")), ","), "util", "utility elixir")
+        -- a warrior gets them too; the search box finds them by effect
+        local warrior = Bo:Picks(Bo:Context("warrior 30 water"))
+        T.ok(Pick(warrior, "Water Breathing elixirs"), "warriors breathe water too")
+        T.ok(not Pick(warrior, "Speed potions"), "only water")
+        -- the Boosts page has both groups
+        S.Slash("/pedia", "boosts")
+        S.Advance(1)
+        T.ok(FindSection(S, "Utility potions ("), "utility potions section")
+        T.ok(FindSection(S, "Utility ("), "utility section")
+    end)
+
+    T.test("browse: utility consumables filter", function()
+        local S = T.Login()
+        local B = T.Browse(S)
+        T.Pick(S, B.catDrop, "Consumables")
+        T.ok(T.Shown(S, "utility"), "utility filter for consumables")
+        T.Check(S, "utility")
+        Search(S, "water breathing")
+        T.ok(T.Has(S, "item:5996"), "Draught of Water Breathing")
+        Search(S, "major healing potion")
+        T.eq(#T.List(S), 0, "healing is no utility")
+    end)
+
     ---------------------------------------------------------------------------
     -- Map button
     ---------------------------------------------------------------------------

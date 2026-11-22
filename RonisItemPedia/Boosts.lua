@@ -1,7 +1,8 @@
 -- Roni's ItemPedia - boosts: the consumables and enchants worth using at a
 -- class and level. Items of the same kind form a family (armor kits,
 -- sharpening stones, wizard oils, agility elixirs, healing potions,
--- "Wrist - Stamina" enchants...). For each family that suits the class the
+-- "Wrist - Stamina" enchants, water breathing elixirs and other utility
+-- items...). For each family that suits the class the
 -- Boosts tab shows the strongest one usable at the level, the weaker (and
 -- usually cheaper) ones below it and the next one to come. Item pages get
 -- an "Alternatives" section with the whole family and its prices.
@@ -15,8 +16,8 @@ local UI = ns.UI
 
 local F, Has, N = B.F, B.Has, B.N
 local FD = B.FIELD
-local ID, CLASS, SUB, ILVL, REQ, FLAGS, V1, V2, STATS =
-    FD.ID, FD.CLASS, FD.SUB, FD.ILVL, FD.REQ, FD.FLAGS, FD.V1, FD.V2, FD.STATS
+local ID, CLASS, SUB, ILVL, REQ, FLAGS, V1, V2, V3, STATS =
+    FD.ID, FD.CLASS, FD.SUB, FD.ILVL, FD.REQ, FD.FLAGS, FD.V1, FD.V2, FD.V3, FD.STATS
 
 ---------------------------------------------------------------------------
 -- Classes and the stats that help them
@@ -44,6 +45,7 @@ local STAT_NAME = {
     [87] = "Frost Spell Damage", [88] = "Shadow Spell Damage", [89] = "Arcane Spell Damage",
     [117] = "Fishing", [127] = "Attack Power vs Demons", [131] = "Attack Power vs Beasts",
     [200] = "Weapon Damage", [201] = "Movement Speed", [202] = "Feral Attack Power",
+    [210] = "All Stats", -- ours: the same amount of all five attributes
 }
 -- Buff and enchant amounts that are a chance, not points
 local PERCENT = { [13] = true, [14] = true, [15] = true, [31] = true, [32] = true, [36] = true, [201] = true }
@@ -87,6 +89,7 @@ local GROUPS = {
     { key = "food",    label = "Buff food" },
     { key = "potion",  label = "Potions" },
     { key = "restore", label = "Healing and mana" },
+    { key = "util",    label = "Utility" },
 }
 local GROUP_ORDER = {}
 for i, g in ipairs(GROUPS) do GROUP_ORDER[g.key] = i end
@@ -99,14 +102,64 @@ local RESTORE = {
     [5] = { "Food", "Drinks", "Food and drink" },
     [7] = { "Bandages" },
 }
+-- Utility effects: the v3 mask of items flagged UTILITY (tools/gen_item_browse.js UT)
+local UTIL = {
+    { 1, "Water Breathing" }, { 2, "Water Walking" }, { 4, "Slow Fall" }, { 8, "Invisibility" },
+    { 16, "Detect Invisibility" }, { 32, "Detect Stealth" }, { 64, "Swim Speed" }, { 128, "Speed" },
+    { 256, "Free Action" }, { 512, "Physical Immunity" }, { 1024, "Immunity" },
+    { 32768, "Detect Undead" }, { 65536, "Detect Demons" }, { 131072, "Fear Immunity" },
+    { 262144, "Damage Absorb" }, { 524288, "Holy Protection" }, { 1048576, "Fire Protection" },
+    { 2097152, "Nature Protection" }, { 4194304, "Frost Protection" }, { 8388608, "Shadow Protection" },
+    { 16777216, "Arcane Protection" },
+}
+local CURES = { { 16384, "Magic" }, { 8192, "Curse" }, { 4096, "Disease" }, { 2048, "Poison" } }
+-- "Water Breathing", "Cure Disease and Poison"
+local function UtilText(mask)
+    local parts, cures = {}, {}
+    for _, u in ipairs(UTIL) do
+        if Has(mask, u[1]) then parts[#parts + 1] = u[2] end
+    end
+    for _, c in ipairs(CURES) do
+        if Has(mask, c[1]) then cures[#cures + 1] = c[2] end
+    end
+    if #cures > 0 then
+        local last = table.remove(cures)
+        parts[#parts + 1] = "Cure " .. (#cures > 0 and (table.concat(cures, ", ") .. " and ") or "") .. last
+    end
+    return table.concat(parts, ", ")
+end
+Bo.UtilText = UtilText
+-- consumable subclass -> what to call them; anything else is "items"
+local UTIL_NOUN = { [1] = "potions", [2] = "elixirs", [3] = "flasks", [4] = "scrolls", [5] = "food" }
+
 local function WeaponSlots(slots) -- one-hand, two-hand or ranged weapon (0: any weapon)
     return slots == 0 or Has(slots, 512) or Has(slots, 1024) or Has(slots, 4096)
 end
 
 -- Highest stat (ties: lower stat ID) and its value
+local ALL_STATS = 210
+local ATTRIBUTES = { 3, 4, 5, 6, 7 }
+
+-- All five attributes by the same amount ("Enchant Chest - Stats"): that
+-- amount, else nil
+local function AllStats(list)
+    local v
+    for _, a in ipairs(ATTRIBUTES) do
+        local found
+        for i = 1, #list, 2 do
+            if list[i] == a then found = list[i + 1] end
+        end
+        if not found or (v and found ~= v) then return nil end
+        v = found
+    end
+    return v
+end
+
 local function MainStat(r)
     local list = r[STATS]
     if type(list) ~= "table" then return nil end
+    local all = AllStats(list)
+    if all then return ALL_STATS, all end
     local best, bv
     for i = 1, #list, 2 do
         local s, v = list[i], list[i + 1]
@@ -120,6 +173,7 @@ end
 local function StatOf(r, stat)
     local list = r[STATS]
     if type(list) ~= "table" then return 0 end
+    if stat == ALL_STATS then return AllStats(list) or 0 end
     local sum = 0
     for i = 1, #list, 2 do
         if list[i] == stat then sum = sum + list[i + 1] end
@@ -153,7 +207,8 @@ local function Classify(r)
         return "fn:" .. N(r, V1) .. ":" .. B:Name(r), "formula", "enchant" -- Crusader, Fiery...
     end
     local class, id = r[CLASS], r[ID]
-    if class == 2 or class == 4 then return nil end
+    local util = Has(flags, F.UTILITY) and N(r, V3) or 0
+    if class == 2 or (class == 4 and util == 0) then return nil end -- gear: only gadgets (Parachute Cloak)
     local name = ns.ItemMeta(id)
     if not name or not ns.IsTradable(id) then return nil end -- only what can be bought
     -- test items, and conjured ones (mages make them; no auction house)
@@ -171,13 +226,19 @@ local function Classify(r)
         local kind = Has(flags, F.ENCHANT) and "ep" or "et"
         return kind .. ":" .. slots .. ":" .. N(r, V2) .. ":" .. tail, "enh", group, stat
     end
-    if class ~= 0 then return nil end
     local sub = r[SUB]
+    -- utility: potions, elixirs... by kind; gadgets and the rest together
+    local utilKey = util > 0 and ("u:" .. ((class == 0 and UTIL_NOUN[sub]) and sub or "i") .. ":" .. util)
+    if class ~= 0 then
+        if utilKey then return utilKey, "util", "util" end
+        return nil
+    end
     if Has(flags, F.BUFF) then
         local stat = MainStat(r)
-        if not stat then return nil end
-        return "b:" .. sub .. ":" .. stat, "buff", BUFF_GROUP[sub] or "potion", stat
+        if stat then return "b:" .. sub .. ":" .. stat, "buff", BUFF_GROUP[sub] or "potion", stat end
+        if not utilKey then return nil end
     end
+    if utilKey then return utilKey, "util", "util" end
     if RESTORE[sub] then
         local hm = (Has(flags, F.HEALS) and 1 or 0) + (Has(flags, F.MANA) and 2 or 0)
         if hm > 0 and RESTORE[sub][hm] then return "r:" .. sub .. ":" .. hm, "restore", "restore", nil, hm end
@@ -221,6 +282,9 @@ local function Label(fam)
         return (B:Name(fam.members[1]):gsub("^Enchant ", ""))
     end
     if fam.kind == "restore" then return RESTORE[fam.sub][fam.hm] end
+    if fam.kind == "util" then
+        return UtilText(fam.util) .. " " .. ((fam.cls == 0 and UTIL_NOUN[fam.sub]) or "items")
+    end
     if fam.kind == "buff" then return STAT_NAME[fam.stat] .. " " .. (BUFF_NOUN[fam.sub] or "consumables") end
     local names = {}
     for i, r in ipairs(fam.members) do names[i] = B:Name(r) end
@@ -241,7 +305,8 @@ function Bo:Families()
             if not fam then
                 fam = {
                     key = key, kind = kind, group = group, stat = stat, hm = hm, members = {}, strength = {},
-                    sub = r[SUB], slots = N(r, V1), weapons = kind == "enh" and N(r, V2) or 0,
+                    sub = r[SUB], slots = kind == "util" and 0 or N(r, V1), weapons = kind == "enh" and N(r, V2) or 0,
+                    util = kind == "util" and N(r, V3) or nil, cls = r[CLASS],
                 }
                 fam.ranged = Has(fam.slots, 4096) and not Has(fam.slots, 512) and not Has(fam.slots, 1024)
                 byKey[key] = fam
@@ -253,7 +318,10 @@ function Bo:Families()
             if type(list) == "table" then
                 for i = 1, #list, 2 do fam.stats[list[i]] = true end
             end
-            fam.strength[r] = stat and StatOf(r, stat) or N(r, ILVL)
+            -- utility: by speed when it has one (copies of Swiftness Potion
+            -- tie, the cheapest wins), else by item level
+            local speed = kind == "util" and StatOf(r, 201) or 0
+            fam.strength[r] = stat and StatOf(r, stat) or (speed > 0 and speed) or N(r, ILVL)
             if r.spell then bySpell[r[ID]] = fam else byItem[r[ID]] = fam end
         end
     end
@@ -345,6 +413,7 @@ end
 
 -- Does this kind of boost help the class at all?
 local function Relevant(fam, cls)
+    if fam.kind == "util" then return true end -- everyone falls, swims and gets poisoned
     if fam.kind == "restore" then return fam.hm ~= 2 or MANA_USER[cls] or false end
     if not WeaponsOK(fam, cls) then return false end
     local stats = CLASS_STATS[cls] or {}
@@ -353,7 +422,7 @@ local function Relevant(fam, cls)
         return (fam.group ~= "enchant" or WeaponSlots(fam.slots)) and stats[200] or false
     end
     if fam.ranged then return (RANGED_USER[cls] and (stat == 200 or stats[stat])) or false end
-    if stats[stat] then return true end
+    if stats[stat] or stat == ALL_STATS then return true end
     -- a side stat that helps (mana oil: healing first, but mana per 5 for mages)
     for s in pairs(fam.stats or {}) do
         if CASTER_SIDE[s] and stats[s] then return true end
@@ -440,10 +509,50 @@ local function MatchesText(fam, text)
 end
 
 -- { fam, best, alts, nextUp } for every family that suits the class.
-function Bo:Picks(ctx)
+---------------------------------------------------------------------------
+-- Slot filter (the panel beside the window on the Boosts tab), saved in
+-- RonisItemPediaDB.boosts.slots: { [slot mask bit] = true, none = true }
+---------------------------------------------------------------------------
+local function State()
+    local db = ns.db
+    db.boosts = type(db.boosts) == "table" and db.boosts or {}
+    local st = db.boosts
+    st.slots = type(st.slots) == "table" and st.slots or {}
+    return st
+end
+Bo.State = State
+
+-- The slots a family goes on; nil for consumables (elixirs, food...).
+-- Oils and poisons that name no weapon type go on any weapon.
+local function FamilySlots(fam)
+    if fam.kind ~= "enh" and fam.kind ~= "formula" then return nil end
+    return fam.slots == 0 and (512 + 1024) or fam.slots
+end
+
+-- nil when nothing is checked (no filter)
+local function SlotSelection()
+    local sel = State().slots
+    if next(sel) == nil then return nil end
+    return sel
+end
+
+local function MatchesSlots(fam, sel)
+    if not sel then return true end
+    local mask = FamilySlots(fam)
+    if not mask then return sel.none == true end
+    for bit in pairs(sel) do
+        if bit ~= "none" and Has(mask, bit) then return true end
+    end
+    return false
+end
+Bo.MatchesSlots = MatchesSlots
+
+-- allSlots: ignore the slot filter (the panel counts every slot)
+function Bo:Picks(ctx, allSlots)
     local out = {}
+    local sel = not allSlots and SlotSelection() or nil
     for _, fam in ipairs(self:Families()) do
-        if Relevant(fam, ctx.class) and MatchesText(fam, ctx.text) then
+        if Relevant(fam, ctx.class) and MatchesText(fam, ctx.text) and MatchesSlots(fam, sel) then
             local best, alts, nextUp = self:Pick(fam, ctx)
             if best then out[#out + 1] = { fam = fam, best = best, alts = alts, nextUp = nextUp } end
         end
@@ -454,20 +563,110 @@ end
 local function Link(r) return (r.spell and "spell:" or "item:") .. r[ID] end
 Bo.Link = Link
 
--- Left list of the Boosts tab: the best pick of each family.
+---------------------------------------------------------------------------
+-- Exclusive groups: what you pick one of. A weapon has one enchant and one
+-- stone, oil or poison on top of it; a chest one enchant or armor kit; you
+-- have one flask, one Well Fed and one potion cooldown. Different elixirs
+-- and scrolls stack (two of one kind do not).
+---------------------------------------------------------------------------
+local EX, EX_BY = {}, {}
+local function AddEx(key, label, short, long, bit)
+    local e = { key = key, label = label, short = short, long = long, bit = bit }
+    EX[#EX + 1] = e
+    EX_BY[key] = e
+end
+local KIT_SLOT = { [8] = true, [32] = true, [128] = true, [256] = true } -- chest, hands, legs, feet
+AddEx("wperm", "Weapon enchant", "pick one", "one per weapon")
+AddEx("wtemp", "Stone, oil or poison", "pick one", "one per weapon, on top of the enchant")
+AddEx("ranged", "Ranged weapon", "pick one", "one per ranged weapon")
+for _, s in ipairs(B.ENCHANT_SLOTS) do
+    local bit = s[1]
+    if bit ~= 512 and bit ~= 1024 and bit ~= 4096 then
+        AddEx("s" .. bit, s[2] .. (KIT_SLOT[bit] and ": enchant or armor kit" or " enchant"),
+            "pick one", "one per item", bit)
+    end
+end
+AddEx("flask",   "Flask", "pick one", "one at a time")
+AddEx("elixir",  "Elixirs", "these stack", "different ones stack")
+AddEx("scroll",  "Scrolls", "these stack", "different ones stack")
+AddEx("food",    "Well Fed food", "pick one", "one at a time")
+AddEx("potion",  "Potions", "pick one", "shared cooldown")
+AddEx("upotion", "Utility potions", "potion cooldown", "share the cooldown with the potions above")
+AddEx("util",    "Utility", "these stack", "elixirs and gadgets; different ones stack")
+AddEx("bandage", "Bandages", "", "")
+AddEx("eat",     "Food and drink", "", "")
+AddEx("other",   "Other", "", "")
+Bo.EX = EX
+
+local BUFF_EX = { [1] = "potion", [2] = "elixir", [3] = "flask", [4] = "scroll", [5] = "food" }
+local RESTORE_EX = { [1] = "potion", [5] = "eat", [7] = "bandage" }
+local UTIL_EX = { [1] = "upotion", [3] = "flask", [5] = "food" } -- speed food is a Well Fed
+
+-- The groups a family belongs to (armor kits: chest, hands, legs and feet)
+local function ExGroups(fam)
+    if fam.kind == "buff" then return { BUFF_EX[fam.sub] or "other" } end
+    if fam.kind == "restore" then return { RESTORE_EX[fam.sub] or "other" } end
+    if fam.kind == "util" then return { (fam.cls == 0 and UTIL_EX[fam.sub]) or "util" } end
+    local perm = fam.kind == "formula" or fam.key:sub(1, 2) == "ep"
+    local slots = fam.slots
+    if slots == 0 or Has(slots, 512) or Has(slots, 1024) then return { perm and "wperm" or "wtemp" } end
+    if Has(slots, 4096) then return { perm and "ranged" or "wtemp" } end
+    if not perm then return { "other" } end
+    local out = {}
+    for _, e in ipairs(EX) do
+        if e.bit and Has(slots, e.bit) then out[#out + 1] = e.key end
+    end
+    return #out > 0 and out or { "other" }
+end
+Bo.ExGroups = ExGroups
+
+-- { { ex = group, rows = picks }, ... } in group order. With a slot filter,
+-- a kit only shows under the checked slots.
+function Bo:Grouped(picks)
+    local sel = SlotSelection()
+    local by = {}
+    for _, pk in ipairs(picks) do
+        for _, key in ipairs(ExGroups(pk.fam)) do
+            local ex = EX_BY[key]
+            if not (sel and ex.bit and not sel[ex.bit]) then
+                by[key] = by[key] or {}
+                by[key][#by[key] + 1] = pk
+            end
+        end
+    end
+    local out = {}
+    for _, ex in ipairs(EX) do
+        local rows = by[ex.key]
+        if rows then
+            table.sort(rows, function(a, b)
+                if a.fam.label ~= b.fam.label then return a.fam.label < b.fam.label end
+                return a.fam.key < b.fam.key
+            end)
+            out[#out + 1] = { ex = ex, rows = rows }
+        end
+    end
+    return out
+end
+
+-- Left list of the Boosts tab: the best pick of each family, under a
+-- header per group. Returns links, tooltip lines and { [index] = header }.
 function Bo:Links(query)
     self.query = query or ""
     local ctx = self:Context(self.query)
-    local links, extra = {}, {}
-    for _, pk in ipairs(self:Picks(ctx)) do
-        local link = Link(pk.best)
-        links[#links + 1] = link
-        local t = pk.fam.label .. ": best at level " .. ctx.level
-        if #pk.alts > 0 then t = t .. ", " .. #pk.alts .. " weaker and cheaper" end
-        if pk.nextUp then t = t .. ". Next: " .. B:Name(pk.nextUp) .. " at level " .. UnlockLevel(pk.nextUp) end
-        extra[link] = t .. "."
+    local links, extra, heads = {}, {}, {}
+    self:UpdateCounts(self:Picks(ctx, true))
+    for _, g in ipairs(self:Grouped(self:Picks(ctx))) do
+        heads[#links + 1] = g.ex.label .. (g.ex.short ~= "" and ("  |cff8c8c8c" .. g.ex.short .. "|r") or "")
+        for _, pk in ipairs(g.rows) do
+            local link = Link(pk.best)
+            links[#links + 1] = link
+            local t = pk.fam.label .. ": best at level " .. ctx.level
+            if #pk.alts > 0 then t = t .. ", " .. #pk.alts .. " weaker and cheaper" end
+            if pk.nextUp then t = t .. ". Next: " .. B:Name(pk.nextUp) .. " at level " .. UnlockLevel(pk.nextUp) end
+            extra[link] = t .. "."
+        end
     end
-    return links, extra
+    return links, extra, heads
 end
 
 ---------------------------------------------------------------------------
@@ -490,6 +689,10 @@ local function Effect(r, fam)
     if type(list) ~= "table" then return "" end
     local function add(s, v)
         parts[#parts + 1] = "+" .. v .. (PERCENT[s] and "%" or "") .. " " .. STAT_NAME[s]
+    end
+    if fam.stat == ALL_STATS then
+        add(ALL_STATS, StatOf(r, ALL_STATS))
+        return table.concat(parts, ", ")
     end
     for i = 1, #list, 2 do
         if list[i] == fam.stat then add(list[i], list[i + 1]) end
@@ -543,18 +746,18 @@ function UI:RenderBoosts()
     hdr:Show()
     self.hdrName:SetText("Boosts for a level " .. ctx.level .. " " .. ClassLabel(ctx.class))
     self.hdrName:SetTextColor(1, 0.82, 0)
-    self.hdrSub:SetText("Best of each kind you can use, weaker and cheaper ones beside it."
+    local slots = Bo:SlotText()
+    self.hdrSub:SetText((slots and ("Only: " .. slots .. ".  ") or "")
+        .. "Pick one per group, unless it says they stack. Best you can use, cheaper ones beside it."
         .. (ctx.own and "" or "  (not your character: professions and reputation are not checked)"))
 
     local CW, TOP = UI.CW, UI.SECTION_TOP
     local y = 0
-    for _, g in ipairs(GROUPS) do
-        local rows = {}
-        for _, pk in ipairs(picks) do
-            if pk.fam.group == g.key then rows[#rows + 1] = pk end
-        end
-        if #rows > 0 then
-            local s = self:AcquireSection(g.label .. " (" .. #rows .. ")", y)
+    for _, g in ipairs(Bo:Grouped(picks)) do
+        local rows = g.rows
+        do
+            local s = self:AcquireSection(g.ex.label .. " (" .. #rows .. ")"
+                .. (g.ex.long ~= "" and ("  |cff8c8c8c" .. g.ex.long .. "|r") or ""), y)
             local cy = TOP
             for _, pk in ipairs(rows) do
                 local fam, best = pk.fam, pk.best
@@ -657,4 +860,157 @@ function UI:SectionAlternatives(link, y)
         cy = cy + 16
     end
     return UI.Finish(s, cy, y)
+end
+
+---------------------------------------------------------------------------
+-- Slot filter panel, docked beside the window like the item browser's
+---------------------------------------------------------------------------
+local WHITE = "Interface\\Buttons\\WHITE8X8"
+local PW = 238
+
+local function SlotList()
+    local out = {}
+    for _, s in ipairs(B.ENCHANT_SLOTS) do out[#out + 1] = { key = s[1], label = s[2] } end
+    out[#out + 1] = { key = "none", label = "No slot: elixirs, food, potions...", short = "No slot" }
+    return out
+end
+
+-- "Wrist, Hands" for the page header; nil without a filter
+function Bo:SlotText()
+    local sel = SlotSelection()
+    if not sel then return nil end
+    local parts = {}
+    for _, s in ipairs(SlotList()) do
+        if sel[s.key] then parts[#parts + 1] = s.short or s.label end
+    end
+    return table.concat(parts, ", ")
+end
+
+-- The list and the page follow the filter
+local function Changed()
+    if not (UI.frame and UI.frame:IsShown()) then return end
+    if UI.stack[UI.pos] == "boosts:" then UI:Render() else UI:RefreshList() end
+end
+
+function Bo:Anchor()
+    local p, f = self.panel, UI.frame
+    if not (p and f) then return end
+    p:ClearAllPoints()
+    local left = f:GetLeft()
+    if left and left < PW + 4 then
+        p:SetPoint("TOPLEFT", f, "TOPRIGHT", -2, 0)
+    else
+        p:SetPoint("TOPRIGHT", f, "TOPLEFT", 2, 0)
+    end
+end
+
+function Bo:CreatePanel()
+    if self.panel then return end
+    local f = UI.frame
+    local p = CreateFrame("Frame", "RonisItemPediaBoostsPanel", f, "BackdropTemplate")
+    self.panel = p
+    p:SetSize(PW, f:GetHeight())
+    p:EnableMouse(true)
+    p:SetBackdrop({
+        bgFile = WHITE,
+        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", edgeSize = 16,
+        insets = { left = 4, right = 4, top = 4, bottom = 4 },
+    })
+    p:SetBackdropColor(0.08, 0.08, 0.08, 0.97)
+    p:SetBackdropBorderColor(0.6, 0.6, 0.6, 1)
+
+    local title = p:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    title:SetPoint("TOPLEFT", 12, -12)
+    title:SetText("Boost Filters")
+    local clear = CreateFrame("Button", nil, p, "UIPanelButtonTemplate")
+    clear:SetSize(60, 20)
+    clear:SetPoint("TOPRIGHT", -10, -8)
+    clear:SetText("Clear")
+    clear:SetScript("OnClick", function()
+        State().slots = {}
+        Bo:RefreshPanel()
+        Changed()
+    end)
+    self.clear = clear
+
+    local inner = CreateFrame("Frame", nil, p, "BackdropTemplate")
+    inner:SetPoint("TOPLEFT", 8, -34)
+    inner:SetPoint("BOTTOMRIGHT", -8, 8)
+    inner:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
+    inner:SetBackdropColor(0.03, 0.03, 0.03, 0.9)
+    inner:SetBackdropBorderColor(0, 0, 0, 1)
+
+    local head = inner:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    head:SetPoint("TOPLEFT", 8, -8)
+    head:SetText("Slots")
+
+    self.checks = {}
+    local y = 26
+    for _, s in ipairs(SlotList()) do
+        local c = CreateFrame("CheckButton", nil, inner, "UICheckButtonTemplate")
+        c:SetSize(22, 22)
+        c:SetPoint("TOPLEFT", 4, -y)
+        c.slot = s
+        local label = c.Text or c.text
+        if label then label:SetFontObject("GameFontHighlightSmall") end
+        c:SetScript("OnClick", function(btn)
+            State().slots[s.key] = btn:GetChecked() and true or nil
+            Changed()
+        end)
+        self.checks[#self.checks + 1] = c
+        y = y + 22
+    end
+
+    local hint = inner:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    hint:SetPoint("TOPLEFT", 8, -y - 8)
+    hint:SetWidth(PW - 32)
+    hint:SetJustifyH("LEFT")
+    hint:SetText("Nothing checked shows everything. The number is how many kinds of boost go there. "
+        .. "Type a level or class in the search box (40, mage 40).")
+    self:RefreshPanel()
+end
+
+-- Shows the saved checks and how many families each slot has.
+function Bo:RefreshPanel()
+    if not self.panel then return end
+    local sel = State().slots
+    local counts = self.counts or {}
+    for _, c in ipairs(self.checks) do
+        c:SetChecked(sel[c.slot.key] == true)
+        local label = c.Text or c.text
+        local n = counts[c.slot.key] or 0
+        if label then
+            label:SetText(c.slot.label .. "  |cff8c8c8c" .. n .. "|r")
+            label:SetTextColor(n > 0 and 1 or 0.5, n > 0 and 1 or 0.5, n > 0 and 1 or 0.5)
+        end
+    end
+end
+
+-- picks: every pick for the class and level, before the slot filter
+function Bo:UpdateCounts(picks)
+    local counts = {}
+    for _, s in ipairs(SlotList()) do
+        local one = { [s.key] = true }
+        local n = 0
+        for _, pk in ipairs(picks) do
+            if MatchesSlots(pk.fam, one) then n = n + 1 end
+        end
+        counts[s.key] = n
+    end
+    self.counts = counts
+    self:RefreshPanel()
+end
+
+function Bo:ShowPanel()
+    if not UI.frame then return end
+    self:CreatePanel()
+    self:Anchor()
+    if not self.panel:IsShown() then
+        self.panel:Show()
+        self:RefreshPanel()
+    end
+end
+
+function Bo:HidePanel()
+    if self.panel then self.panel:Hide() end
 end

@@ -67,6 +67,7 @@ local DEFAULTS = {
     tab = "Bags",
     pos = nil,
     browse = {},    -- item browser filters (Browse.lua)
+    boosts = {},    -- Boosts tab slot filter (Boosts.lua)
 }
 
 local function InitDB()

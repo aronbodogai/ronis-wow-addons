@@ -14,7 +14,8 @@
   - armor: armor; bags and quivers: slots
   - weapons and armor: chance on hit / proc, Use: effect, Equip: effect,
     part of a set
-  - consumables: restores health, restores mana, gives a stat buff
+  - consumables: restores health, restores mana, gives a stat buff, utility
+    effect (water breathing, slow fall...)
   - recipes and enchants: skill; trade goods: used by a profession
   - up to three stats with a minimum (Stamina at least 10, Spell Damage,
     Fire Resistance...). Spell damage also counts spell power.
@@ -24,15 +25,31 @@
   Sort by item level, required level, quality, name, AH price, DPS, armor,
   skill or the first stat, either way. Filters are remembered. The search
   box narrows the results by name.
-- **Boosts.** The new **Boosts** tab (or `/pedia boosts`) lists the useful
-  consumables and enchants for your class and level: sharpening stones and
-  oils, armor kits, enchants, elixirs and flasks, scrolls, buff food,
-  potions, healing and mana. Each row shows the best one you can use now,
-  up to three cheaper alternatives (weaker versions, by AH price or reagent
-  cost) and the next upgrade with the level it unlocks at. Type a level or
-  a class in the search box ("40", "mage 40", "kit") to plan for another
-  character. Item and formula pages get an **Alternatives** section with
-  the other items of the same kind, marking the best one for you.
+- **Boosts.** The new **Boosts** tab (or `/pedia boosts`) shows what is worth
+  using at your class and level: armor kits, sharpening stones and
+  weightstones, wizard and mana oils, poisons, enchants (formulas and
+  enchant scrolls), elixirs, scrolls, buff food, potions, bandages, food and
+  drink. For each kind it picks the best one you can use, with the weaker
+  and cheaper ones and the next one to come beside it, and their auction
+  prices (enchants: what the reagents cost). Type a level or class in the
+  search box (40, mage 40) to plan ahead. Boosts are grouped by what you
+  pick one of: weapon enchant, stone/oil/poison (on top of the enchant),
+  one enchant or armor kit per armor slot, flask, Well Fed food, potions
+  (shared cooldown); elixirs and scrolls of different kinds stack.
+  **Utility** boosts for every class have their own groups: water breathing,
+  water walking, slow fall, invisibility and detection, speed and swim
+  speed, Free Action, Limited Invulnerability, protection potions, cures
+  (Anti-Venom, Restorative Potion) and gadgets like the Parachute Cloak.
+  Utility potions share the potion cooldown; the rest stack. The
+  **Boost Filters** panel
+  beside the window narrows it to the slots you check (Wrist, Chest,
+  Weapon...).
+- Kits, stones, oils, elixirs and other boosts show their **Alternatives** on
+  their own page: the whole family with level, price and the one that is
+  best for you.
+- The item browser knows more about consumables: rogue poisons, armor
+  elixirs (Elixir of Defense), Well Fed food stats, which weapons a stone
+  fits, and neck, off-hand and finger enchants.
 - Enchanting formulas have their own page: reagents, where to learn it and
   the description. Enchant icons under **Used in** open it too.
 - **Map pin.** Map buttons now put a pin on the world map at the nearest

@@ -29,13 +29,17 @@ A Factoriopedia-style item window.
   name, DPS, armor, skill or the first stat; filters are saved.
   Enchanting formulas open their own page (reagents, where to learn it,
   description).
-- **Boosts** (`/pedia boosts`): useful consumables and enchants for your
-  class and level (weapon stones and oils, armor kits, enchants, elixirs and
-  flasks, scrolls, buff food, potions, healing and mana). Items of the same
-  kind form a family; each row shows the best member you can use, up to
-  three cheaper weaker ones (AH price, or reagent cost for enchants) and the
-  next upgrade. The search box picks another level or class ("mage 40").
-  Item and formula pages list the family under **Alternatives**.
+- **Boosts** (`/pedia boosts`, Boosts.lua): consumables and enchants grouped
+  into families (Armor Kit, Sharpening Stone, Wizard Oil, "Wrist - Stamina",
+  Agility elixirs, Healing potions...). For the class and level (yours, or
+  typed in the search box: `mage 40`) each family shows its best usable
+  member, the weaker ones and the next one, with auction prices (formulas:
+  reagent cost), grouped by what you pick one of (weapon enchant, stone/oil/
+  poison, one enchant or armor kit per slot, flask, Well Fed, potions; elixirs
+  and scrolls stack). Utility potions, elixirs and gadgets (water breathing,
+  water walking, slow fall, invisibility, speed, Free Action, protection
+  potions, cures) have their own groups. A panel beside the window filters by
+  slot. Item pages show the family as **Alternatives**.
 - Right: header, then sections:
   - **Created by**: every recipe that makes the item (reagents -> product), with
     skill levels and where to learn it (recipe item and its vendor, or the nearest trainers)
