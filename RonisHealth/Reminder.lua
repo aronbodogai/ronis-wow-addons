@@ -115,6 +115,11 @@ local function Layout(card)
         card.more:Hide()
     end
     y = math.max(y, PAD + ICON + 8)
+    if card.dash and card.dash:IsShown() then
+        card.dash:ClearAllPoints()
+        card.dash:SetPoint("TOPLEFT", card, "TOPLEFT", PAD, -y)
+        y = y + card.dash:GetHeight() + 10
+    end
     local bx = PAD
     for _, b in ipairs(card.buttons) do
         b:ClearAllPoints()
@@ -404,8 +409,110 @@ end
 ---------------------------------------------------------------------------
 -- Bedtime: wind-down and bedtime cards (see Bedtime.lua)
 ---------------------------------------------------------------------------
+---------------------------------------------------------------------------
+-- Bedtime dashboard: today's play in four tiles, numbers counting up.
+---------------------------------------------------------------------------
+local TILE_GAP, TILE_H = 6, 64
+local TILES = {
+    { key = "played", label = "played today", color = { 1, 0.82, 0.2 } },
+    { key = "reps", label = "squats", color = { 0.31, 0.82, 0.55 } },
+    { key = "eye", label = "eye breaks", color = { 0.35, 0.7, 1 } },
+    { key = "skipped", label = "skipped", color = { 1, 0.45, 0.3 } },
+}
+
+local function PlayedText(sec)
+    local m = math.floor(sec / 60)
+    if m < 60 then return ("%dm"):format(m) end
+    return ("%dh %02dm"):format(math.floor(m / 60), m % 60)
+end
+
+local function TileValue(key, v)
+    if key == "played" then return PlayedText(v) end
+    return tostring(math.floor(v + 0.5))
+end
+
+local function BuildDash(card)
+    local width = WIDTH - PAD * 2
+    local tw = (width - TILE_GAP * (#TILES - 1)) / #TILES
+    local dash = CreateFrame("Frame", nil, card)
+    dash:SetSize(width, TILE_H + 18)
+    dash.tiles = {}
+    for i, def in ipairs(TILES) do
+        local t = CreateFrame("Frame", nil, dash, "BackdropTemplate")
+        t:SetSize(tw, TILE_H)
+        t:SetPoint("TOPLEFT", dash, "TOPLEFT", (i - 1) * (tw + TILE_GAP), 0)
+        t:SetBackdrop({
+            bgFile = "Interface\\Buttons\\WHITE8X8",
+            edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+            edgeSize = 12, insets = { left = 3, right = 3, top = 3, bottom = 3 },
+        })
+        local r, g, b = def.color[1], def.color[2], def.color[3]
+        t:SetBackdropColor(r * 0.18, g * 0.18, b * 0.18, 0.95)
+        t:SetBackdropBorderColor(r, g, b, 1)
+        t.value = t:CreateFontString(nil, "OVERLAY", "GameFontNormalHuge")
+        t.value:SetPoint("TOP", t, "TOP", 0, -10)
+        t.value:SetTextColor(r, g, b)
+        t.label = t:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        t.label:SetPoint("BOTTOM", t, "BOTTOM", 0, 9)
+        t.label:SetText(def.label)
+        t.key = def.key
+        dash.tiles[def.key] = t
+    end
+    dash.line = dash:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    dash.line:SetPoint("TOPLEFT", dash, "TOPLEFT", 2, -(TILE_H + 4))
+    dash.line:SetWidth(width)
+    dash.line:SetJustifyH("LEFT")
+    return dash
+end
+
+-- One short line under the tiles.
+local function DashLine(d)
+    local parts = {}
+    if d.squat > 0 then parts[#parts + 1] = ("%d squat set%s"):format(d.squat, d.squat == 1 and "" or "s") end
+    if d.dungeons > 0 then parts[#parts + 1] = ("%d dungeon%s"):format(d.dungeons, d.dungeons == 1 and "" or "s") end
+    if d.missed > 0 then parts[#parts + 1] = ("%d break%s missed inside"):format(d.missed, d.missed == 1 and "" or "s") end
+    local taken = d.eye + d.squat
+    local verdict
+    if taken == 0 then verdict = "No breaks today. Tomorrow's a new run."
+    elseif d.skipped == 0 then verdict = "No skips. Clean run."
+    elseif taken >= d.skipped * 2 then verdict = "Solid day."
+    else verdict = "More skips than you'd like." end
+    parts[#parts + 1] = verdict
+    return table.concat(parts, "  |cff888888/|r  ")
+end
+
+local COUNT_STEPS, COUNT_STEP = 12, 0.06
+
+-- Fill the tiles, counting each number up from 0.
+local function FillDash(card)
+    local dash = card.dash
+    local d = ns.DayStats()
+    dash.line:SetText(DashLine(d))
+    dash.token = {}
+    local token = dash.token
+    local function Step(n)
+        if dash.token ~= token or not card:IsShown() then return end
+        local f = n / COUNT_STEPS
+        for key, t in pairs(dash.tiles) do
+            t.value:SetText(TileValue(key, d[key] * f))
+        end
+        if n < COUNT_STEPS then C_Timer.After(COUNT_STEP, function() Step(n + 1) end) end
+    end
+    Step(0)
+    dash:Show()
+end
+ns.DashText = function()
+    local c = cards.bed
+    if not (c and c.dash) then return nil end
+    local out = {}
+    for key, t in pairs(c.dash.tiles) do out[key] = t.value:GetText() end
+    out.line = c.dash.line:GetText()
+    return out
+end
+
 local function BuildBed()
     local card = Shell("bed")
+    card.dash = BuildDash(card)
     card.ok = Button(card, "OK", 60, function()
         ns.BedtimeOK(card.variant)
         Close(card)
@@ -441,6 +548,7 @@ function ns.ShowBedtime(variant, minute)
         card:Show()
         table.insert(order, 1, "bed")
     end
+    FillDash(card)
     Layout(card)
     Sound("TELL_MESSAGE", 3081)
     if FlashClientIcon then FlashClientIcon() end

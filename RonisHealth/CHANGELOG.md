@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Bedtime dashboard:** bedtime cards show your day in four tiles that count
+  up: time played (not counting AFK), squats, eye breaks and skips, plus a
+  line with squat sets, dungeons and a one-word verdict. A play day now runs
+  06:00 to 06:00, so a late night counts as the evening it started in.
 - Fixed: one error could stop all reminders (and the summary after a
   dungeon) until the next /reload. The clock now keeps going, and the first
   error is reported once; `/health error` shows it so you can send it in.

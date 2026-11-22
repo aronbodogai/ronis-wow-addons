@@ -957,6 +957,48 @@ return function(T)
         contains(S.printLog, "boom")
     end)
 
+    test("bedtime card shows today in a dashboard that counts up", function()
+        local S = T.Login({ epoch = At(20, 0) }, { RonisHealthDB = { bedtime = { enabled = true } } })
+        S.Advance(20 * MIN + 2)
+        T.Card(S, "eye").primary:Click()
+        S.Advance(21)                          -- eye break done
+        S.Advance(20 * MIN)                    -- squat card at 40 min
+        T.Card(S, "squat").primary:Click()     -- 8 reps
+        S.Advance(10 * MIN)
+        S.SetAFK(true); S.Advance(30 * MIN); S.SetAFK(false) -- not play time
+        S.SetInstance("party", "Deadmines"); S.Advance(15 * MIN); S.SetInstance(nil)
+        S.Advance(2)
+        S.ns.HideReminder("eye"); S.ns.Skip("eye")
+        if T.Shown(S, "summary") then T.Card(S, "summary").dismiss:Click() end
+        S.Advance(At(22, 30) - At(20, 0) - S.now + 2)
+        ok(BedShown(S), "wind-down card")
+        local d = S.ns.DashText()
+        local played = S.ns.DayStats().played
+        ok(played > 115 * MIN and played < 121 * MIN, "about 2 h played, AFK left out: " .. played)
+        contains({ d.played }, "^1h 5%dm$")
+        eq(d.reps, "8")
+        eq(d.eye, "1")
+        eq(d.skipped, "1")
+        contains({ d.line }, "1 squat set")
+        contains({ d.line }, "1 dungeon")
+        contains({ d.line }, "Solid day")
+        ok(Bed(S).dash:IsShown(), "tiles shown")
+        S.ns.ShowBedtime("bed", 23 * 60)
+        eq(S.ns.DashText().played, "0m", "counts up from zero")
+        S.Advance(1)
+        contains({ S.ns.DashText().played }, "^[12]h %d%dm$", "and lands on the total")
+    end)
+
+    test("a play day runs 06:00 to 06:00", function()
+        local S = T.Login({ epoch = At(23, 50) })
+        S.Advance(20 * MIN)                     -- 00:10
+        eq(S.ns.Stats().day, "2027-01-05", "after midnight: still the evening before")
+        ok(S.ns.DayStats().played > 19 * MIN)
+        S.Advance(6 * 3600)                     -- 06:10
+        local p = S.ns.DayStats().played
+        ok(p > 9 * MIN and p < 11 * MIN, "new day at 06:00: " .. p)
+    end)
+
     test("bedtime waits for a fight to end", function()
         local S = T.Login({ epoch = At(22, 59) }, BED_ON)
         S.SetCombat(true)

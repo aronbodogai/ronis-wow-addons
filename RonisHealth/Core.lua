@@ -160,16 +160,19 @@ function ns.ResetProgress()
     StartWeek()
 end
 
+-- A play day runs from 06:00 to 06:00, so a late night still counts as the
+-- evening it started in.
 local function Today()
-    return date("%Y-%m-%d")
+    return date("%Y-%m-%d", time() - 6 * 3600)
 end
 
--- Stats: { day = "YYYY-MM-DD", today = { eye, squat, reps }, total = { ... } }
+-- Stats: { day = "YYYY-MM-DD", today = { eye, squat, reps, skipped, missed,
+-- played (seconds, not AFK), dungeons }, total = { ... } }
 local function Stats()
     local s = ns.db.stats
     if s.day ~= Today() then
         s.day = Today()
-        s.today = { eye = 0, squat = 0, reps = 0, skipped = 0 }
+        s.today = { eye = 0, squat = 0, reps = 0, skipped = 0, played = 0, dungeons = 0 }
     end
     return s
 end
@@ -187,6 +190,21 @@ function ns.RecordMissed(n)
     local s = Stats()
     s.today.missed = (s.today.missed or 0) + n
     s.total.missed = (s.total.missed or 0) + n
+end
+
+-- Seconds played (logged in, not AFK).
+function ns.AddPlayed(dt)
+    local t = Stats().today
+    t.played = (t.played or 0) + dt
+end
+
+-- What the bedtime dashboard shows.
+function ns.DayStats()
+    local t = Stats().today
+    return {
+        played = t.played or 0, eye = t.eye or 0, squat = t.squat or 0, reps = t.reps or 0,
+        skipped = t.skipped or 0, missed = t.missed or 0, dungeons = t.dungeons or 0,
+    }
 end
 
 function ns.RecordSkip()
@@ -239,6 +257,8 @@ end
 local function EndTrip()
     local trip = ns.trip
     ns.trip, ns.db.trip = nil, nil
+    local t = ns.Stats().today
+    t.dungeons = (t.dungeons or 0) + 1
     local any = false
     for _, kind in ipairs(ns.KINDS) do
         local n = trip.missed[kind] or 0
@@ -346,6 +366,8 @@ function ns.Tick()
         end
         afkSince = nil
     end
+    -- a long gap (loading screen, frozen client) is not play time
+    if dt < 5 then ns.AddPlayed(dt) end
     if ns.Paused() then return end
 
     if ns.pendingSummary and not ns.Blocker() then
