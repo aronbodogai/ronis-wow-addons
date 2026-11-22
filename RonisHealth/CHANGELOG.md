@@ -5,6 +5,8 @@
 - Fixed: errors in instances and combat, where the game hides whether you
   are AFK, in combat, on a flight path, resting or moving. Health now treats
   a hidden value as unknown instead of reading it.
+- With BugSack installed, every Health error goes to BugSack (not only the
+  first), and the chat message points there.
 - `/health error` says when the error happened; `/health error-clear` clears
   it.
 

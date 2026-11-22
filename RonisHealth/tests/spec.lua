@@ -1036,6 +1036,17 @@ return function(T)
         eq(S.ns.db.lastError, nil)
     end)
 
+    test("with BugSack every error goes to it, chat says so once", function()
+        local S = T.Login()
+        S.loadedAddons["!BugGrabber"] = true
+        S.ns.WatchMoments = function() error("boom") end
+        S.Advance(5)
+        ok(#S.errors >= 4, "each one to BugSack: " .. #S.errors)
+        local said = 0
+        for _, l in ipairs(S.printLog) do if l:find("BugSack") then said = said + 1 end end
+        eq(said, 1, "chat once")
+    end)
+
     test("bedtime waits for a fight to end", function()
         local S = T.Login({ epoch = At(22, 59) }, BED_ON)
         S.SetCombat(true)

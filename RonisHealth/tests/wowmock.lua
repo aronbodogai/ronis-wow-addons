@@ -278,7 +278,11 @@ function mock.NewSession(opts)
     env.GameTooltip._kindMethods.Show = function(self) self._shown = true end
     -- folders in the AddOns list: S.addonFolders.RonisMailMats = true
     S.addonFolders = { RonisHealth = true }
-    env.C_AddOns = { DoesAddOnExist = function(name) return S.addonFolders[name] or false end }
+    S.loadedAddons = {}
+    env.C_AddOns = {
+        DoesAddOnExist = function(name) return S.addonFolders[name] or false end,
+        IsAddOnLoaded = function(name) return S.loadedAddons[name] or false end,
+    }
     env.SlashCmdList = {}
     env.SOUNDKIT = { TELL_MESSAGE = 3081, READY_CHECK = 8960 }
 

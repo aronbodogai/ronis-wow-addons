@@ -328,14 +328,26 @@ local reported
 local function Trace(e)
     return tostring(e) .. (debugstack and ("\n" .. debugstack(2)) or "")
 end
+-- With BugSack (BugGrabber) loaded, every error goes to it: it keeps them,
+-- counts repeats and shows them without popping a window. Without it only
+-- the first error of a session goes to the game's error window.
+local function HasBugGrabber()
+    if not (C_AddOns and C_AddOns.IsAddOnLoaded) then return false end
+    local ok, loaded = pcall(C_AddOns.IsAddOnLoaded, "!BugGrabber")
+    return ok and loaded and true or false
+end
+
 function ns.Guard(fn, ...)
     local ok, err = xpcall(fn, Trace, ...)
-    if ok or reported then return ok end
+    if ok then return true end
+    local bugs = HasBugGrabber()
+    if (bugs or not reported) and geterrorhandler then pcall(geterrorhandler(), err) end
+    if reported then return false end
     reported = true
     ns.db.lastError = tostring(err):sub(1, 2000)
     ns.db.lastErrorAt = date("%Y-%m-%d %H:%M")
-    ns.Print("hit an error; reminders keep running. Please report it with the text from /health error.")
-    if geterrorhandler then pcall(geterrorhandler(), err) end
+    ns.Print(bugs and "hit an error; reminders keep running. It is in BugSack (/bugsack)."
+        or "hit an error; reminders keep running. Please report it with the text from /health error.")
     return false
 end
 
