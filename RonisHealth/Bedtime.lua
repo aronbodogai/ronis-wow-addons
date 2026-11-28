@@ -88,7 +88,7 @@ function ns.WatchBedtime()
             wasInside = true
             return
         end
-        if ns.InCombat() then return end
+        if ns.InCombat() or ns.WaitingForTown() then return end
         if b.windShown ~= night then
             b.windShown = night
             NewCardNight(b, night)
@@ -104,6 +104,7 @@ function ns.WatchBedtime()
     wasInside = nil
     if ns.InCombat() or ns.Showing("bed") and ns.BedVariant() ~= "wind" and ns.BedVariant() ~= "back" then return end
     if GetTime() < nextBed then return end
+    if ns.WaitingForTown() then return end
     NewCardNight(b, night)
     ns.ShowBedtime(nm - bed < 5 and "bed" or "late", now)
     nextBed = math.huge -- until the card is closed

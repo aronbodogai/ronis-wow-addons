@@ -1084,6 +1084,23 @@ return function(T)
         eq(S.ns.db.smart.townOnly, true)
     end)
 
+    test("only in towns: bedtime cards wait for town too", function()
+        local S = T.Login({ epoch = At(22, 25) }, BED_ON)
+        S.ns.db.smart.townOnly = true
+        S.Advance(10 * MIN)
+        ok(not BedShown(S), "no wind-down out in the world")
+        S.SetResting(true)
+        S.Advance(2)
+        ok(BedShown(S), "wind-down in town")
+        Click(Bed(S).ok)
+        S.SetResting(false)
+        S.Advance(30 * MIN)                     -- 23:05
+        ok(not BedShown(S), "no bedtime card out in the world")
+        S.TakeFlight("Stormwind", "Goldshire")
+        S.Advance(2)
+        ok(BedShown(S), "bedtime card on the flight")
+    end)
+
     test("bedtime waits for a fight to end", function()
         local S = T.Login({ epoch = At(22, 59) }, BED_ON)
         S.SetCombat(true)
