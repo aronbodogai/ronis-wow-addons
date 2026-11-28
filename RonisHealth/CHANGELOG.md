@@ -1,6 +1,6 @@
 # Roni's Health
 
-## Unreleased
+## v0.5.1
 
 - **Only remind me in towns** (option, off by default): out in the world a
   due break waits until you are in a town or inn (the game's rested area) or
