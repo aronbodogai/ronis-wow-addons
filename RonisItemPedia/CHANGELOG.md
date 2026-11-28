@@ -56,6 +56,29 @@
   spawn, as OneForAll does, besides Questie's spawn pins. The pin only shows
   on its own zone's map; hover it for the name and coordinates, click it to
   remove it. In combat the map isn't opened, but the place is still marked.
+- **Required for quests** and quest rewards say where you stand with each
+  quest: completed, ready to turn in, in quest log or not done. An open
+  item page updates when you accept, finish or turn in one of its quests.
+  Quests that are part of a chain say which step ("chain 2/4").
+- **Alt + Left-Click a quest** in the quest log, in Questie's tracker or a
+  quest link in chat to open its page: chain, what it needs first, what it
+  opens, objectives and where to hand it in.
+- **Your alts' quest items.** Every character now remembers what its quest
+  log asks for. The **Quests** tab lists, after your own, the tradable items
+  your other characters' quests need, under each character's name, so you
+  can buy, craft or mail them. A **Characters** panel beside the window
+  picks whose items show. Log in once on each character to add it.
+- **Vendor prices.** Items sold by vendors show what they cost next to the
+  **Sold by** title ("10c", "25c for 5"), and recipe items under **Learn
+  from** show their price before the vendor. Prices come from the client's
+  item data, before reputation discounts.
+- **Quest pages.** Click any quest row to open the quest: its chain with
+  every step and your status, the objective text, items to bring, mobs to
+  kill, who gives it and where to turn it in (with map buttons), the quests
+  it needs first, the quests it opens, and the other quests of its zone.
+  The **Quests** tab shows your quest log on the right; type in the search
+  box to find any quest by name. `/pedia quest <name or ID>` does the same.
+  Needs Questie.
 - The **Quests** tab also lists the quest items you can't trade (Gnoll Paw
   and other loot), under their own **Not tradable** header below the
   tradable ones. Search keeps the two groups apart.

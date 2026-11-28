@@ -771,4 +771,225 @@ return function(T)
         S.Advance(1)
         T.ok(UI.listHeads == nil, "no headers on Recent")
     end)
+
+    ---------------------------------------------------------------------------
+    -- Required for quests: where you stand with each quest
+    ---------------------------------------------------------------------------
+    T.test("required for quests: completed, ready, in the quest log or not done", function()
+        local S = T.Login()
+        -- four quests that all want Linen Cloth
+        local quests = {}
+        for q, name in pairs({ [201] = "Old News", [202] = "Ready Now", [203] = "Under Way", [204] = "Not Yet" }) do
+            quests[q] = { name = name, questLevel = 10, objectives = { nil, nil, { { 2589, 5 } } } }
+        end
+        S.env.ItemDB = { Get = function() return nil end }
+        S.env.QuestDB = {
+            Get = function(id, key) return quests[id] and quests[id][key] end,
+            GetAllIds = function() return { 201, 202, 203, 204 } end,
+        }
+        local done, inLog = { [201] = true }, { [202] = true, [203] = true }
+        local CQ = S.env.C_QuestLog
+        CQ.IsQuestFlaggedCompleted = function(q) return done[q] or false end
+        CQ.IsOnQuest = function(q) return inLog[q] or false end
+        CQ.ReadyForTurnIn = function(q) return q == 202 end
+        S.ns.StartQuestScan()
+        S.Advance(1)
+        T.ok(S.ns.QuestIndexReady(), "quest index built")
+        S.Slash("/pedia", "")
+        S.ns.Open("item:2589")
+        S.Advance(1)
+        local sec = FindSection(S, "Required for quests")
+        T.ok(sec, "Required for quests section")
+        local function Line(text, name)
+            for line in (text .. "\n"):gmatch("(.-)\n") do
+                if line:find(name, 1, true) then return line:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "") end
+            end
+        end
+        local text = SectionText(sec)
+        T.ok(Line(text, "Old News"):find("(completed)", 1, true), "turned in: completed")
+        T.ok(Line(text, "Ready Now"):find("(ready to turn in)", 1, true), "objectives done: ready to turn in")
+        T.ok(Line(text, "Under Way"):find("(in quest log)", 1, true), "accepted: in quest log")
+        T.ok(Line(text, "Not Yet"):find("(not done)", 1, true), "never taken: not done")
+
+        -- turning a quest in redraws the open page
+        done[203], inLog[203] = true, nil
+        S.Fire("QUEST_LOG_UPDATE")
+        S.Advance(1)
+        text = SectionText(FindSection(S, "Required for quests"))
+        T.ok(Line(text, "Under Way"):find("(completed)", 1, true), "redrawn after the turn-in")
+    end)
+
+    ---------------------------------------------------------------------------
+    -- Quest pages, chains and the quest search
+    ---------------------------------------------------------------------------
+    T.test("quest pages: chain steps, objectives, what it opens, quest search", function()
+        local S = T.Login()
+        local Z = 400
+        local quests = {
+            [301] = { name = "First Step", questLevel = 10, zoneOrSort = Z, nextQuestInChain = 302,
+                objectivesText = { "Talk to the second guy." } },
+            [302] = { name = "Second Step", questLevel = 11, zoneOrSort = Z, nextQuestInChain = 303,
+                objectives = { nil, nil, { { 2589 } } }, objectivesText = { "Bring 5 Linen Cloth." } },
+            [303] = { name = "Third Step", questLevel = 12, zoneOrSort = Z },
+            [304] = { name = "Both Done", questLevel = 14, zoneOrSort = Z, preQuestGroup = { 303, 310 } },
+            [305] = { name = "Side Road", questLevel = 13, zoneOrSort = Z, preQuestSingle = { 303 } },
+            [310] = { name = "Lone Quest", questLevel = 9, zoneOrSort = Z },
+        }
+        local ids = {}
+        for q in pairs(quests) do ids[#ids + 1] = q end
+        table.sort(ids)
+        S.env.ItemDB = { Get = function() return nil end }
+        S.env.QuestDB = {
+            Get = function(id, key) return quests[id] and quests[id][key] end,
+            GetAllIds = function() return ids end,
+        }
+        S.env.C_QuestLog.IsQuestFlaggedCompleted = function(q) return q == 301 end
+        S.ns.StartQuestScan()
+        S.Advance(1)
+        S.Slash("/pedia", "")
+        local UI = S.ns.UI
+        local function Plain(t) return (t:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
+        local function Lines(prefix)
+            local sec = FindSection(S, prefix)
+            local out = {}
+            if not sec then return out end
+            for line in (SectionText(sec) .. "\n"):gmatch("(.-)\n") do out[#out + 1] = Plain(line) end
+            return out
+        end
+
+        -- the item page says which step of a chain a quest is
+        S.ns.Open("item:2589")
+        S.Advance(1)
+        local req = Lines("Required for quests")
+        T.ok(req[1] and req[1]:find("Second Step", 1, true) and req[1]:find("chain 2/3", 1, true), "chain 2/3 on the row")
+
+        -- a click on the row opens the quest
+        local sec = FindSection(S, "Required for quests")
+        T.ok(sec.areas[1] and sec.areas[1]._shown, "quest row is clickable")
+        sec.areas[1]._scripts.OnClick(sec.areas[1])
+        S.Advance(1)
+        T.eq(UI.stack[UI.pos], "quest:302", "quest page open")
+        T.eq(UI.hdrName._text, "Second Step", "quest name in the header")
+        T.ok(Plain(UI.hdrSub._text):find("step 2 of 3", 1, true), "chain position in the header")
+        local chain = Lines("Quest chain")
+        T.eq(#chain, 3, "three steps")
+        T.ok(chain[1]:find("First Step", 1, true) and chain[1]:find("(completed)", 1, true), "step 1, done")
+        T.ok(chain[2]:find("^> 2%.") and chain[2]:find("Second Step", 1, true), "this quest marked")
+        T.ok(chain[3]:find("Third Step", 1, true), "step 3")
+        local goal = FindSection(S, "Objectives")
+        T.ok(goal and SectionText(goal):find("Bring 5 Linen Cloth.", 1, true), "objective text")
+        local slotted = false
+        for _, b in ipairs(goal.slots) do
+            if b._shown and b.link == "item:2589" then slotted = true end
+        end
+        T.ok(slotted, "Linen Cloth to bring")
+        local zone = Lines("Quests in this zone")
+        T.ok(zone[1] and zone[1]:find("Lone Quest", 1, true), "zone quests by level")
+
+        -- the last step opens two quests, so the chain ends there
+        S.ns.Open("quest:303")
+        S.Advance(1)
+        local opens = table.concat(Lines("Opens"), "\n")
+        T.ok(opens:find("Both Done", 1, true) and opens:find("Side Road", 1, true), "opens both")
+        S.ns.Open("quest:304")
+        S.Advance(1)
+        local needs = table.concat(Lines("Needs all of these first"), "\n")
+        T.ok(needs:find("Third Step", 1, true) and needs:find("Lone Quest", 1, true), "needs both first")
+        T.ok(Plain(UI.hdrSub._text):find("not part of a chain", 1, true), "stands alone")
+
+        -- the quest search
+        S.Slash("/pedia", "quest step")
+        S.Advance(1)
+        T.eq(S.ns.db.tab, "Quests", "Quests tab")
+        T.eq(UI.hdrName._text, "Quest search", "search page")
+        local found = Lines("Quests matching")
+        T.eq(#found, 3, "three quests match 'step'")
+        S.Slash("/pedia", "quest 310")
+        S.Advance(1)
+        T.eq(UI.stack[UI.pos], "quest:310", "/pedia quest <id> opens it")
+    end)
+    T.test("vendor items: the buy price beside Sold by", function()
+        local S = T.Login()
+        local price, count = S.ns.BuyPrice(159)
+        T.eq(price, 25, "Refreshing Spring Water costs 25c")
+        T.eq(count, 5, "sold in fives")
+        S.env.ItemDB = { Get = function(id, key) if id == 2678 and key == "vendors" then return { 1 } end end }
+        S.env.NpcDB = { Get = function(id, key) if id == 1 and key == "name" then return "Spice Seller" end end }
+        S.Slash("/pedia", "")
+        S.ns.Open("item:2678")
+        S.Advance(1)
+        local sec = FindSection(S, "Sold by")
+        T.ok(sec, "Sold by section")
+        T.ok(sec.title._text:find("10c", 1, true), "Mild Spices price in the title: " .. tostring(sec.title._text))
+    end)
+    T.test("quests tab: your alts' tradable quest items, with a character filter", function()
+        local S = T.Login()
+        -- this character has one quest that wants Linen Cloth
+        local quests = { [101] = { name = "Cloth for the Tailor", objectives = { nil, nil, { { 2589, 10 } } } } }
+        S.env.ItemDB = { Get = function() return nil end }
+        S.env.QuestDB = { Get = function(id, key) return quests[id] and quests[id][key] end }
+        S.env.C_QuestLog.GetNumQuestLogEntries = function() return 1 end
+        S.env.C_QuestLog.GetInfo = function() return { questID = 101, isHeader = false } end
+        S.Fire("QUEST_LOG_UPDATE")
+        S.Advance(2)
+        local me = S.ns.Alts.Key()
+        T.ok(S.ns.db.chars[me] and S.ns.db.chars[me].items[1].id == 2589, "this character's quest items saved")
+        -- an alt saved earlier: Wool Cloth (tradable) and Gnoll Paw (not)
+        S.ns.db.chars["Altie-Realm"] = { name = "Altie", class = "MAGE", level = 20,
+            items = { { id = 2592, quests = { "Wool Run" } }, { id = 725, quests = { "Paws Off" } } } }
+        S.Slash("/pedia", "")
+        local UI = S.ns.UI
+        for _, t in ipairs(UI.tabs) do
+            if t.tabName == "Quests" then t._scripts.OnClick(t) end
+        end
+        S.Advance(1)
+        local function Plain(t) return (t:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
+        T.eq(table.concat(T.List(S), ","), "item:2589,item:2592", "mine, then the alt's tradable one")
+        T.eq(Plain(UI.listHeads[2]), "Altie  tradable, for their quests", "alt header")
+        T.eq(UI.listExtra["item:2592"], "Needed by Altie for: Wool Run", "tooltip names the alt")
+        local panel = S.ns.Alts.panel
+        T.ok(panel and panel._shown, "character panel beside the Quests tab")
+        local altCheck
+        for _, c in ipairs(S.ns.Alts.checks) do
+            if c.key == "Altie-Realm" then altCheck = c end
+        end
+        T.ok(altCheck, "a checkbox for the alt")
+        altCheck:SetChecked(false)
+        altCheck._scripts.OnClick(altCheck)
+        S.Advance(1)
+        T.eq(table.concat(T.List(S), ","), "item:2589", "alt filtered out")
+        for _, t in ipairs(UI.tabs) do
+            if t.tabName == "Recent" then t._scripts.OnClick(t) end
+        end
+        S.Advance(1)
+        T.ok(not panel._shown, "panel only on the Quests tab")
+    end)
+    T.test("alt-click a quest: quest log rows, Questie tracker lines, chat links", function()
+        local S = T.Login()
+        S.env.IsAltKeyDown = function() return true end
+        local function Frame(fields, parent)
+            fields.GetParent = function() return parent end
+            return fields
+        end
+        -- the text of a Questie tracker line: the line holds the quest
+        local line = Frame({ Quest = { Id = 301 } })
+        S.mouseFoci = { Frame({}, line) }
+        S.Fire("GLOBAL_MOUSE_DOWN", "LeftButton")
+        T.eq(S.ns.UI.stack[S.ns.UI.pos], "quest:301", "tracker line opens its quest")
+        -- a quest log row knows its log index
+        S.env.C_QuestLog.GetInfo = function(i) return i == 3 and { questID = 302 } or nil end
+        S.mouseFoci = { Frame({ questLogIndex = 3 }) }
+        S.Advance(1)
+        S.Fire("GLOBAL_MOUSE_DOWN", "LeftButton")
+        T.eq(S.ns.UI.stack[S.ns.UI.pos], "quest:302", "quest log row opens its quest")
+        -- right-click does nothing
+        S.mouseFoci = { Frame({ questID = 303 }) }
+        S.Advance(1)
+        S.Fire("GLOBAL_MOUSE_DOWN", "RightButton")
+        T.eq(S.ns.UI.stack[S.ns.UI.pos], "quest:302", "only left-click")
+        -- quest links in chat
+        S.Advance(1)
+        S.env.SetItemRef("quest:305:13", "[Side Road]", "LeftButton")
+        T.eq(S.ns.UI.stack[S.ns.UI.pos], "quest:305", "chat quest link opens it")
+    end)
 end

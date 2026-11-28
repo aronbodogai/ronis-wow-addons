@@ -63,6 +63,23 @@ function mock.NewSession(opts)
     env.GetTime = function() return S.now end
     env.C_Timer = {
         After = function(sec, fn) S.timers[#S.timers + 1] = { due = S.now + sec, fn = fn } end,
+        -- a 0 second ticker runs once a frame; a frame is 0.01 s here
+        NewTicker = function(sec, fn, iterations)
+            local ticker, n = { cancelled = false }, 0
+            function ticker:Cancel() self.cancelled = true end
+            function ticker:IsCancelled() return self.cancelled end
+            local step = math.max(sec or 0, 0.01)
+            local function Tick()
+                if ticker.cancelled then return end
+                n = n + 1
+                fn(ticker)
+                if not ticker.cancelled and not (iterations and n >= iterations) then
+                    S.timers[#S.timers + 1] = { due = S.now + step, fn = Tick }
+                end
+            end
+            S.timers[#S.timers + 1] = { due = S.now + step, fn = Tick }
+            return ticker
+        end,
     }
     function S.Advance(sec)
         local target = S.now + (sec or 0)
@@ -331,6 +348,7 @@ function mock.NewSession(opts)
     env.InCombatLockdown = function() return S.inCombat or false end
     env.HandleModifiedItemClick = function() end
     env.IsAltKeyDown = function() return false end
+    env.GetMouseFoci = function() return S.mouseFoci or {} end
     env.IsModifiedClick = function() return false end
     env.GetMouseButtonClicked = function() return "LeftButton" end
     env.BreakUpLargeNumbers = function(n)
@@ -346,6 +364,7 @@ function mock.NewSession(opts)
     env.UnitRace = function() return "Human", "Human", opts.race or 1 end
     env.UnitLevel = function() return opts.level or 40 end
     env.UnitName = function() return "Tester", "Mock" end
+    env.GetRealmName = function() return "Mock" end
     env.UnitFactionGroup = function() return "Alliance", "Alliance" end
     local profs = opts.profs or {}
     env.GetProfessions = function()

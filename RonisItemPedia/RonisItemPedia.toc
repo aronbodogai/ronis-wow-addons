@@ -19,3 +19,4 @@ Sources.lua
 UI.lua
 Browse.lua
 Boosts.lua
+Alts.lua

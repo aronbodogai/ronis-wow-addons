@@ -11,10 +11,14 @@ A Factoriopedia-style item window.
 - **Alt + Left-Click** an item anywhere (bags, bank, character sheet, loot,
   vendors, chat links, quest rewards, auction rows, Bagnon...) to inspect it.
   Action bar buttons are skipped because Alt-click there is self-cast.
+- **Alt + Left-Click** a quest (quest log, Questie tracker, chat link) to open
+  its quest page with the chain and prerequisites.
 - Left: search box (finds any item by name or ID) plus **Bags / Quests / Recent / Browse / Boosts** item grids.
   **Quests** lists what the quests in your log ask for (needs QuestieDB):
   tradable items first, then the quest items only you can get, each under
-  its own header.
+  its own header, then the tradable items your other characters' quests need
+  (saved per character in `RonisItemPediaDB.chars`), one header per
+  character. A **Characters** panel beside the window picks whose show.
 - **Browse** (`/pedia browse`): every item in the game, plus every enchanting
   formula, narrowed by a filter panel docked beside the window. Category,
   type and slot first (Weapons / Two-Handed Axes, Armor / Plate / Head,
@@ -48,9 +52,13 @@ A Factoriopedia-style item window.
     skill levels and where to learn it (recipe item and its vendor, or the nearest trainers)
   - **Teaches**: for patterns/plans/formulas, the recipe they teach
   - **Used in**: every recipe that uses the item, grouped by profession
-  - **Required for quests**: quests needing the item, with level, zone, giver and map button
+  - **Required for quests**: quests needing the item, with level, zone, giver, map button
+    and your status (completed, ready to turn in, in quest log, not done)
+    and chain step; click a quest for its page (chain, objectives, giver and
+    turn-in, quests it needs and opens, other quests of the zone)
   - **Dropped by**: NPCs with rank, level, zone, distance and drop chance (when known)
-  - **Contained in**, **Gathered from**, **Sold by** (nearest first), **Quest reward**
+  - **Contained in**, **Gathered from**, **Sold by** (nearest first, with the
+    vendor price from the client data), **Quest reward**
   - Map button on NPC/object rows: the world map opens on the nearest spawn
     with our own pin on it (hover for coordinates, click to remove); Questie
     pins every spawn too when loaded
@@ -76,7 +84,7 @@ Data sources:
   items in the tests. The browser builds its records the first time it opens.
 
 Commands: `/pedia` toggles, `/pedia browse` opens the item browser,
-`/pedia boosts` the Boosts page,
+`/pedia boosts` the Boosts page, `/pedia quest <name | id>` finds a quest,
 `/pedia <item link | id | name>` opens an item, `/pedia reset` recenters the window.
 
 Regenerating recipes after a game patch:

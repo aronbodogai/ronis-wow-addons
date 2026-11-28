@@ -445,7 +445,8 @@ for (const s of sparse) {
 
   const statList = [];
   for (const [st, v] of [...stats].sort((a, b) => a[0] - b[0])) if (v) statList.push(st, v);
-  records.push({ id, fields: [id, cls, sub, inv, ilvl, req, flags, v1, v2, v3, v4], stats: statList, req: reqT });
+  records.push({ id, fields: [id, cls, sub, inv, ilvl, req, flags, v1, v2, v3, v4], stats: statList, req: reqT,
+    buy: num(s.BuyPrice), buyCount: num(s.VendorStackCount) });
 }
 records.sort((a, b) => a.id - b.id);
 
@@ -496,6 +497,13 @@ res.push("-- Enchanting formulas: { spellID, slotMask, flags, stats }");
 res.push("function ns.LoadEnchantData() return {");
 for (const [spell, slots, flags, st] of enchants) res.push(luaList(trim([spell, slots, flags, st.length ? luaList(st) : 0])) + ",");
 res.push("} end");
+res.push("");
+res.push("-- Vendor buy prices in copper: { itemID, price, ... } and the stack size a");
+res.push("-- purchase gives when it isn't 1: { [itemID] = count }");
+res.push("function ns.LoadBuyPrices() return {");
+const buyRows = records.filter(r => r.buy > 0);
+for (let i = 0; i < buyRows.length; i += 12) res.push(buyRows.slice(i, i + 12).map(r => r.id + "," + r.buy).join(",") + ",");
+res.push("}, {" + buyRows.filter(r => r.buyCount > 1).map(r => `[${r.id}]=${r.buyCount}`).join(",") + "} end");
 res.push("");
 res.push("-- Skill lines the client may report instead of their profession: { [child] = parent }");
 res.push("ns.SKILL_PARENT = {" + [...usedParents].sort((a, b) => a[0] - b[0]).map(([c, p]) => `[${c}]=${p}`).join(",") + "}");

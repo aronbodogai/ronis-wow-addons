@@ -116,9 +116,21 @@ function T.test(name, fn) tests[#tests + 1] = { name = name, fn = fn } end
 local specFn = Require("spec")
 specFn(T)
 
+-- What the API check needs from each session, kept after the test so the
+-- sessions themselves (each holds the addon's data) can be freed.
+local usedFns, usedMissing = {}, {}
+local function Summarize()
+    for _, S in ipairs(T.sessions) do
+        for _, fn in ipairs(mock.DefinedFunctions(S.env)) do usedFns[fn] = true end
+        for name in pairs(S.missing) do usedMissing[name] = true end
+    end
+    T.sessions = {}
+end
+
 local failures = 0
 for _, t in ipairs(tests) do
     local ok, err = xpcall(t.fn, debug.traceback)
+    Summarize()
     if ok then
         print("ok   " .. t.name)
     else
@@ -141,22 +153,21 @@ local ALLOWED = {
     GetContainerItemLink = true, GetSpellInfo = true, IsPlayerSpell = true, IsSpellKnown = true,
     GetCoinTextureString = true, ChatEdit_InsertLink = true, GetItemQualityColor = true,
     IsQuestFlaggedCompleted = true,
-    ItemRefTooltip = true, Auctionator = true, QuestieLoader = true, Questie = true, QuestDB = true, ItemDB = true,
+    ItemRefTooltip = true, Auctionator = true, QuestieLoader = true, Questie = true, QuestDB = true, ItemDB = true, NpcDB = true, ObjectDB = true,
     LibStub = true, MinimapButtonFrame = true, TSM_API = true,
     bit = true, -- the client's Lua library, not an API function
 }
 for q = 0, 7 do ALLOWED["ITEM_QUALITY" .. q .. "_DESC"] = true end
 if FOREVER_API then
     local bad, seenMock, missingReads = {}, {}, {}
-    for _, S in ipairs(T.sessions) do
-        for _, fn in ipairs(mock.DefinedFunctions(S.env)) do
-            if not FOREVER_API[fn] and not seenMock[fn] then
-                seenMock[fn] = true
-                bad[#bad + 1] = "mock defines " .. fn .. ", which the Forever client does not have"
-            end
+    Summarize()
+    for fn in pairs(usedFns) do
+        if not FOREVER_API[fn] and not seenMock[fn] then
+            seenMock[fn] = true
+            bad[#bad + 1] = "mock defines " .. fn .. ", which the Forever client does not have"
         end
-        for name in pairs(S.missing) do missingReads[name] = true end
     end
+    for name in pairs(usedMissing) do missingReads[name] = true end
     for name in pairs(missingReads) do
         if FOREVER_API[name] then
             bad[#bad + 1] = "addon reads " .. name .. " (exists on Forever) but the mock lacks it - extend wowmock.lua"

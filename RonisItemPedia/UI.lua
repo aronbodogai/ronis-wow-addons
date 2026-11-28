@@ -136,7 +136,46 @@ function Section:Reset()
     for _, s in ipairs(self.slots) do s:Hide() end
     for _, x in ipairs(self.texs) do x:Hide() end
     for _, b in ipairs(self.btns) do b:Hide() end
-    self.nt, self.ns, self.nx, self.nb = 0, 0, 0, 0
+    for _, a in ipairs(self.areas) do a:Hide() end
+    self.nt, self.ns, self.nx, self.nb, self.na = 0, 0, 0, 0, 0
+end
+
+local QUEST_STATUS_TIP = {
+    done = "Completed", ready = "Ready to turn in", active = "In your quest log", todo = "Not done",
+}
+
+local function LinkArea_OnEnter(self)
+    local row = self.row
+    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+    GameTooltip:SetText(row.name or "Quest", 1, 0.82, 0)
+    if row.status then GameTooltip:AddLine(QUEST_STATUS_TIP[row.status], 0.8, 0.8, 0.8) end
+    if row.chainLen then
+        GameTooltip:AddLine("Step " .. row.chainPos .. " of a " .. row.chainLen .. " quest chain", 0.75, 0.6, 1)
+    else
+        GameTooltip:AddLine("Not part of a quest chain", 0.6, 0.6, 0.6)
+    end
+    GameTooltip:AddLine("Click to open the quest.", 0.6, 0.6, 0.6)
+    GameTooltip:Show()
+end
+
+-- Invisible button over a quest row: hover for a summary, click to open it.
+function Section:LinkArea(link, row)
+    self.na = self.na + 1
+    local a = self.areas[self.na]
+    if not a then
+        a = CreateFrame("Button", nil, self)
+        local hl = a:CreateTexture(nil, "HIGHLIGHT")
+        hl:SetAllPoints()
+        hl:SetColorTexture(1, 1, 1, 0.08)
+        a:SetScript("OnEnter", LinkArea_OnEnter)
+        a:SetScript("OnLeave", GameTooltip_Hide)
+        a:SetScript("OnClick", function(btn) ns.Open(btn.link) end)
+        self.areas[self.na] = a
+    end
+    a.link, a.row = link, row
+    a:ClearAllPoints()
+    a:Show()
+    return a
 end
 
 local function MapButton_OnEnter(self)
@@ -230,7 +269,7 @@ local function NewSection(parent)
     s.rule:SetHeight(1)
     s.rule:SetPoint("TOPLEFT", 6, -24)
     s.rule:SetPoint("TOPRIGHT", -6, -24)
-    s.texts, s.slots, s.texs, s.btns = {}, {}, {}, {}
+    s.texts, s.slots, s.texs, s.btns, s.areas = {}, {}, {}, {}, {}
     for k, v in pairs(Section) do s[k] = v end
     return s
 end
@@ -471,6 +510,13 @@ local function ObjectText(row)
 end
 
 -- "[24] Quest name  req 20 - Zone - Giver", greyed out when already done
+local QUEST_STATUS = {
+    done   = "|cff1eff00(completed)|r",
+    ready  = "|cff80ff80(ready to turn in)|r",
+    active = "|cff66bbff(in quest log)|r",
+    todo   = "|cffd06060(not done)|r",
+}
+
 local function QuestReqText(row)
     local lvl = (type(row.level) == "number" and row.level > 0) and ("[" .. row.level .. "] ") or ""
     local meta = {}
@@ -478,10 +524,15 @@ local function QuestReqText(row)
     if row.zone then meta[#meta + 1] = row.zone end
     if row.pinName then meta[#meta + 1] = row.pinName end
     local tail = #meta > 0 and ("  |cff8c8c8c" .. table.concat(meta, "  -  ") .. "|r") or ""
-    if row.done then
-        return "|cff7f7f7f" .. lvl .. row.name .. " (done)|r" .. tail
+    local status = QUEST_STATUS[row.status or (row.done and "done")]
+    status = status and ("  " .. status) or ""
+    if row.chainLen and not row.step then
+        status = status .. "  |cffc09cffchain " .. row.chainPos .. "/" .. row.chainLen .. "|r"
     end
-    return "|cff8c8c8c" .. lvl .. "|r|cffffd100" .. row.name .. "|r" .. tail
+    if row.done then
+        return "|cff7f7f7f" .. lvl .. row.name .. "|r" .. status .. tail
+    end
+    return "|cff8c8c8c" .. lvl .. "|r|cffffd100" .. row.name .. "|r" .. status .. tail
 end
 
 function UI:SectionQuestsScanning(src, y)
@@ -501,6 +552,12 @@ local function DrawRow(s, text, row, cy, left)
     l:SetWidth(CW - 140 - left)
     l:SetWordWrap(false)
     l:SetText(text)
+    -- quest rows open the quest's own page
+    if row and row.quest and not row.current then
+        local a = s:LinkArea("quest:" .. row.quest, row)
+        a:SetPoint("TOPLEFT", left - 4, -cy)
+        a:SetSize(CW - 140 - left + 8, 18)
+    end
 
     local right = 10
     if row and row.kind and ns.CanShowOnMap(row) then
@@ -545,6 +602,19 @@ function UI:SectionRows(title, rows, total, fmt, y)
     return Finish(s, cy, y)
 end
 
+local function Coins(copper)
+    local f = (C_CurrencyInfo and C_CurrencyInfo.GetCoinTextureString) or GetMoneyString
+    if f then return f(copper) end
+    return ("%dg %ds %dc"):format(math.floor(copper / 10000), math.floor(copper / 100) % 100, copper % 100)
+end
+
+-- "5s" or "1s 20c for 5": what a vendor asks for the item
+local function BuyText(id)
+    local price, count = ns.BuyPrice(id)
+    if not price then return nil end
+    return Coins(price) .. (count > 1 and (" for " .. count) or "")
+end
+
 -- "Learn from" lines under a recipe: recipe items (with their nearest vendor),
 -- or the nearest profession trainers.
 function UI:DrawLearn(s, r, cy)
@@ -569,6 +639,8 @@ function UI:DrawLearn(s, r, cy)
         local row
         if e.vendor then
             row = e.vendor
+            local price = BuyText(e.id)
+            if price then text = text .. "  |cffffffff" .. price .. "|r" end
             text = text .. "  |cff8c8c8c-|r  Sold by " .. NpcText(row)
             if e.vendorsTotal > 1 then text = text .. "  |cff8c8c8c(+" .. (e.vendorsTotal - 1) .. " more)|r" end
         elseif e.dropsTotal > 0 then
@@ -759,7 +831,13 @@ local function MakeTab(parent, name, i)
     t.tabName = name
     t:SetScript("OnClick", function()
         ns.db.tab = name
-        if name == "Boosts" then ns.Open("boosts:") else UI:RefreshList() end
+        if name == "Boosts" then
+            ns.Open("boosts:")
+        elseif name == "Quests" then
+            ns.Open("quests:")
+        else
+            UI:RefreshList()
+        end
     end)
     return t
 end
@@ -853,7 +931,13 @@ function UI:Create()
     search:SetScript("OnTextChanged", function(eb)
         eb.hint:SetShown(eb:GetText() == "" and not eb:HasFocus())
         -- on the Boosts tab the search box picks the class and level of the page
-        if ns.db.tab == "Boosts" and UI.stack[UI.pos] == "boosts:" then UI:Render() else UI:RefreshList() end
+        -- and on the Quests tab it searches quests too
+        local page = UI.stack[UI.pos]
+        if (ns.db.tab == "Boosts" and page == "boosts:") or (ns.db.tab == "Quests" and page == "quests:") then
+            UI:Render()
+        else
+            UI:RefreshList()
+        end
     end)
     search:SetScript("OnEditFocusGained", function(eb) eb.hint:Hide() end)
     search:SetScript("OnEditFocusLost", function(eb) eb.hint:SetShown(eb:GetText() == "") end)
@@ -993,8 +1077,10 @@ function UI:GatherList()
     elseif tab == "Quests" then
         -- items your current quests ask for: first the ones you could buy or
         -- be sent, then the quest items only you can get (loot, quest givers)
+        local Alts = ns.Alts
         local own = {}
-        for _, e in ipairs(ns.QuestLogItems and ns.QuestLogItems() or {}) do
+        local meShown = not (Alts and Alts.Key() and not Alts:Shown(Alts.Key()))
+        for _, e in ipairs((meShown and ns.QuestLogItems) and ns.QuestLogItems() or {}) do
             local link, extra = "item:" .. e.id, "Needed for: " .. table.concat(e.quests, ", ")
             if ns.IsTradable(e.id) then
                 add(link, extra)
@@ -1012,6 +1098,24 @@ function UI:GatherList()
             [2] = "Not tradable  |cff8c8c8cget them yourself|r",
             [0] = "Other items  |cff8c8c8cfrom the search|r",
         }
+        -- then the tradable items your other characters' quests need
+        for i, c in ipairs(Alts and Alts:List() or {}) do
+            if not c.me and Alts:Shown(c.key) then
+                local g = 10 + i
+                groupHeads[g] = Alts:NameText(c) .. "  |cff8c8c8ctradable, for their quests|r"
+                for _, e in ipairs(Alts:TradableOf(c)) do
+                    local link = "item:" .. e.id
+                    local extra = "Needed by " .. c.name .. " for: " .. table.concat(e.quests or {}, ", ")
+                    if seen[e.id] then
+                        -- already listed: name this character too
+                        self.listExtra[link] = (self.listExtra[link] or "") .. "\n" .. extra
+                    else
+                        add(link, extra)
+                        groupOf[link] = g
+                    end
+                end
+            end
+        end
     elseif tab == "Recent" then
         for _, l in ipairs(ns.db.history) do add(l) end
     end
@@ -1061,6 +1165,7 @@ local EMPTY_TEXT = {
 local SEARCH_HINT = {
     Browse = "Filter these results: name or ID...",
     Boosts = "Level, class or kind: 40, mage 40, kit...",
+    Quests = "Find a quest or item by name...",
 }
 
 function UI:RefreshList()
@@ -1075,6 +1180,7 @@ function UI:RefreshList()
     local boosting = ns.db.tab == "Boosts"
     if browsing then ns.Browse:ShowPanel() else ns.Browse:HidePanel() end
     if boosting then ns.Boosts:ShowPanel() else ns.Boosts:HidePanel() end
+    if ns.db.tab == "Quests" then ns.Alts:ShowPanel() else ns.Alts:HidePanel() end
     self.search.hint:SetText(SEARCH_HINT[ns.db.tab] or "Search any item: name or ID...")
 
     local list = self:GatherList()
@@ -1178,6 +1284,15 @@ function UI:Render()
         self:RefreshList()
         return
     end
+    local quest = link:match("^quest:(%d+)")
+    if quest or link == "quests:" then
+        local ok, err
+        if quest then ok, err = pcall(self.RenderQuest, self, tonumber(quest))
+        else ok, err = pcall(self.RenderQuestList, self) end
+        if not ok then print("|cffff8c1aRoni's ItemPedia|r: could not draw the quest page: " .. tostring(err)) end
+        self:RefreshList()
+        return
+    end
 
     local id = ns.ItemID(link)
     local info = { ns.GetItemInfo(link) }
@@ -1211,6 +1326,14 @@ function UI:Render()
     if not ok or type(src) ~= "table" then
         src = { drops = {}, objects = {}, containers = {}, vendors = {}, quests = {} }
     end
+    -- quest rows on this page, to redraw it when one of them changes status
+    local questRows = {}
+    for _, list in ipairs({ src.requiredFor or {}, src.quests or {} }) do
+        for _, row in ipairs(list) do
+            if row.quest then questRows[#questRows + 1] = row end
+        end
+    end
+    self.questRows = { link = self.stack[self.pos], rows = questRows }
     -- One broken section must not hide the ones after it: run each in pcall
     -- and report the error once per item in chat.
     local reported = false
@@ -1236,7 +1359,12 @@ function UI:Render()
     Draw(self.SectionRows, "Dropped by", src.drops or {}, src.dropsTotal, NpcText)
     Draw(self.SectionContainers, src)
     Draw(self.SectionRows, "Gathered from", src.objects or {}, src.objectsTotal, ObjectText)
+    local price = BuyText(id)
     Draw(self.SectionRows, "Sold by", src.vendors or {}, src.vendorsTotal, NpcText)
+    if price and src.vendors and #src.vendors > 0 then
+        local s = self.sections[self.nsec]
+        s.title:SetText(s.title:GetText() .. "  |cffffffff" .. price .. "|r")
+    end
     Draw(self.SectionRows, "Quest reward", src.quests or {}, src.questsTotal, QuestReqText)
     if loaded then
         Draw(self.SectionProperties, link, id, info)
@@ -1278,6 +1406,193 @@ function UI:RenderSpell(spellID)
     if r then Draw(self.SectionRecipe, r, y) end
     Draw(function(ui) return ui:SectionAlternatives("spell:" .. spellID, y) end)
     Draw(function(ui) return ui:SectionTooltip("spell:" .. spellID, y) end)
+    self.content:SetHeight(math.max(1, y))
+end
+
+---------------------------------------------------------------------------
+-- Quest pages: "quest:<id>" for one quest, "quests:" for the quest search
+---------------------------------------------------------------------------
+local QUEST_ICON = "Interface\\GossipFrame\\AvailableQuestIcon"
+
+local function QuestHeader(self, title, sub)
+    local hdr = self.hdrSlot
+    hdr.link, hdr.tipLink, hdr.label, hdr.extra = nil, nil, title, nil
+    hdr.icon:SetTexture(QUEST_ICON)
+    hdr.count:SetText("")
+    SetBorder(hdr, nil, false)
+    hdr:Show()
+    self.hdrName:SetText(title)
+    self.hdrName:SetTextColor(1, 0.82, 0)
+    self.hdrSub:SetText(sub or "")
+end
+
+-- remembered so a quest log change can redraw the page
+local function KeepQuestRows(self, ...)
+    local rows = {}
+    for _, list in ipairs({ ... }) do
+        for _, row in ipairs(list) do
+            if row.quest then rows[#rows + 1] = row end
+        end
+    end
+    self.questRows = { link = self.stack[self.pos], rows = rows }
+end
+
+local function StepText(row)
+    local text = QuestReqText(row)
+    local n = "|cff8c8c8c" .. row.step .. ".|r  "
+    if row.current then return "|cffffffff>|r " .. n .. text end
+    return "   " .. n .. text
+end
+
+local function QuestRowsSection(self, title, rows, fmt, total, y)
+    if #rows == 0 then return y end
+    return self:SectionRows(title, rows, total or #rows, fmt or QuestReqText, y)
+end
+
+function UI:RenderQuest(q)
+    local p = ns.QuestPage and ns.QuestPage(q)
+    if not p then
+        QuestHeader(self, "Quest " .. q, ns.HasQuestieDB() and "Questie doesn't know this quest."
+            or "Quest pages need Questie.")
+        self.questRows = nil
+        self.content:SetHeight(1)
+        return
+    end
+    local row = p.row
+    local sub = {}
+    if type(row.level) == "number" and row.level > 0 then sub[#sub + 1] = "Level " .. row.level end
+    if type(p.minLevel) == "number" and p.minLevel > 0 then sub[#sub + 1] = "requires " .. p.minLevel end
+    if row.questZone then sub[#sub + 1] = row.questZone end
+    if p.repeatable then sub[#sub + 1] = "repeatable" end
+    if row.status then sub[#sub + 1] = QUEST_STATUS[row.status] end
+    sub[#sub + 1] = p.chain and ("|cffc09cffstep " .. p.chainPos .. " of " .. #p.chain .. " in a chain|r")
+        or "|cff8c8c8cnot part of a chain|r"
+    QuestHeader(self, row.name, table.concat(sub, "  -  "))
+
+    local y = 0
+    local function Draw(fn, ...)
+        local n = select("#", ...)
+        local args = { ... }
+        args[n + 1] = y
+        local ok, res = pcall(fn, self, unpack(args, 1, n + 1))
+        if ok and type(res) == "number" then
+            y = res
+        elseif not ok then
+            print("|cffff8c1aRoni's ItemPedia|r: could not draw part of quest " .. q .. ": " .. tostring(res))
+        end
+    end
+    if p.chain then
+        Draw(QuestRowsSection, "Quest chain", p.chain, StepText, nil)
+    end
+    Draw(self.SectionQuestGoal, p)
+    local ends = {}
+    if p.giver then
+        p.giver.role = "Given by"
+        ends[#ends + 1] = p.giver
+    end
+    if p.finisher then
+        p.finisher.role = "Turn in to"
+        ends[#ends + 1] = p.finisher
+    end
+    if #ends > 0 then
+        Draw(self.SectionRows, "Start and turn in", ends, nil, function(r)
+            return "|cff8c8c8c" .. r.role .. ":|r  " .. (r.kind == "npc" and NpcText(r) or ObjectText(r))
+        end)
+    end
+    Draw(QuestRowsSection, p.requiresAll and "Needs all of these first" or "Needs one of these first",
+        p.requires, nil, nil)
+    Draw(QuestRowsSection, "Opens", p.opens, nil, nil)
+    if p.zoneQuests and #p.zoneQuests > 1 then
+        Draw(QuestRowsSection, "Quests in " .. (p.zoneName or "this zone"), p.zoneQuests, nil, p.zoneTotal)
+    end
+    KeepQuestRows(self, p.chain or {}, p.requires, p.opens, p.zoneQuests or {})
+    self.content:SetHeight(math.max(1, y))
+end
+
+-- Objective text, the items to bring and the creatures and objects involved.
+function UI:SectionQuestGoal(p, y)
+    if #p.text == 0 and #p.items == 0 and #p.mobs == 0 and #p.objects == 0 and not p.sourceItem
+        and not p.startItem then
+        return y
+    end
+    local s = self:AcquireSection("Objectives", y)
+    local cy = SECTION_TOP
+    if #p.text > 0 then
+        local t = s:Text("GameFontHighlightSmall", 0.9, 0.9, 0.9)
+        t:SetPoint("TOPLEFT", 10, -cy)
+        t:SetWidth(CW - 20)
+        t:SetText(table.concat(p.text, "\n"))
+        cy = cy + math.max(14, (t:GetStringHeight() or 14)) + 8
+    end
+    local function Items(label, ids)
+        if #ids == 0 then return end
+        local t = s:Text("GameFontNormalSmall")
+        t:SetPoint("TOPLEFT", 10, -cy - 10)
+        t:SetText(label)
+        local x = 90
+        for _, id in ipairs(ids) do
+            local b = s:Slot(30)
+            b:SetPoint("TOPLEFT", x, -cy)
+            ns.SetSlot(b, "item:" .. id)
+            if not ns.GetItemInfo("item:" .. id) then self.waitNames[id] = true end
+            x = x + 34
+        end
+        cy = cy + 36
+    end
+    Items("Bring", p.items)
+    Items("You get", p.sourceItem and { p.sourceItem } or {})
+    Items("Started by", p.startItem and { p.startItem } or {})
+    for _, r in ipairs(p.mobs) do
+        DrawRow(s, "|cff8c8c8cKill:|r  " .. NpcText(r), r, cy)
+        cy = cy + 20
+    end
+    for _, r in ipairs(p.objects) do
+        DrawRow(s, "|cff8c8c8cUse:|r  " .. ObjectText(r), r, cy)
+        cy = cy + 20
+    end
+    return Finish(s, cy, y)
+end
+
+-- The Quests tab's page: your quest log, or quests matching the search box.
+function UI:RenderQuestList()
+    local text = (self.search:GetText() or ""):match("^%s*(.-)%s*$")
+    local rows, title, total = {}, nil, 0
+    if not ns.HasQuestieDB() then
+        QuestHeader(self, "Quests", "Quest pages need Questie.")
+        self.questRows = nil
+        self.content:SetHeight(1)
+        return
+    end
+    if #text >= 2 or tonumber(text) then
+        local ids = ns.FindQuests(text)
+        total = #ids
+        for k = 1, math.min(#ids, 60) do
+            local r = ns.QuestPageRow(ids[k])
+            if r then rows[#rows + 1] = r end
+        end
+        title = "Quests matching \"" .. text .. "\""
+        QuestHeader(self, "Quest search", total .. " quest" .. (total == 1 and "" or "s")
+            .. " for your race. Click one to open it.")
+    else
+        for _, q in ipairs(ns.QuestLogQuestIDs()) do
+            local r = ns.QuestPageRow(q)
+            if r then rows[#rows + 1] = r end
+        end
+        total = #rows
+        title = "Your quest log"
+        QuestHeader(self, "Quests", "Type in the search box to find any quest. Click one to open it.")
+    end
+    local y = 0
+    if #rows > 0 then
+        y = self:SectionRows(title, rows, total, QuestReqText, y)
+    else
+        local s = self:AcquireSection(title, y)
+        local t = s:Text("GameFontDisableSmall")
+        t:SetPoint("TOPLEFT", 10, -SECTION_TOP)
+        t:SetText(#text >= 2 and "No quests match." or "Your quest log is empty.")
+        y = Finish(s, SECTION_TOP + 16, y)
+    end
+    KeepQuestRows(self, rows)
     self.content:SetHeight(math.max(1, y))
 end
 
@@ -1354,4 +1669,13 @@ end
 
 function UI:OnQuestLog()
     if ns.db and ns.db.tab == "Quests" then self:OnDataChanged(false) end
+    -- redraw an item page whose quests were accepted, completed or turned in
+    local qr = self.questRows
+    if not (qr and self.frame and self.frame:IsShown() and qr.link == self.stack[self.pos]) then return end
+    for _, row in ipairs(qr.rows) do
+        if ns.QuestStatus(row.quest) ~= row.status then
+            self:OnDataChanged(true)
+            return
+        end
+    end
 end
