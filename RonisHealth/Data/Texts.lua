@@ -202,6 +202,9 @@ function ns.WhyNow(kind, ctx)
         return ("Due %s ago. You have been busy, so it waited as long as it could; a minute now still counts.")
             :format(ns.Duration(ctx.forced))
     end
+    if ctx.town then
+        return "You are in town: this waited while you were out in the world."
+    end
     if ctx.calm then
         return "You were busy when this came due, so it waited for a calm moment."
     end

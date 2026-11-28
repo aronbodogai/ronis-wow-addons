@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Only remind me in towns** (option, off by default): out in the world a
+  due break waits until you are in a town or inn (the game's rested area) or
+  on a flight. Natural pauses like a campfire or a meal still bring it.
 - Fixed: errors in instances and combat, where the game hides whether you
   are AFK, in combat, on a flight path, resting or moving. Health now treats
   a hidden value as unknown instead of reading it.

@@ -1047,6 +1047,43 @@ return function(T)
         eq(said, 1, "chat once")
     end)
 
+    test("only in towns: a due break waits out in the world, shows in town", function()
+        local S = T.Login()
+        S.ns.db.smart.townOnly = true
+        S.Move()                                -- out questing, not standing still
+        S.Advance(25 * MIN)
+        ok(not T.Shown(S, "eye"), "not out in the world, even after 5 min")
+        contains(S.ns.StatusLines(), "Eye breaks %(20%-20%-20%): due, waiting until you are in town or on a flight")
+        S.SetResting(true)                      -- walked into a city
+        S.Advance(2)
+        ok(T.Shown(S, "eye"), "shows in town")
+        contains({ T.Card(S, "eye").reason:GetText() }, "out in the world")
+    end)
+
+    test("only in towns: a flight counts as town", function()
+        local S = T.Login()
+        S.ns.db.smart.townOnly = true
+        S.Move()
+        S.Advance(41 * MIN)
+        ok(not T.Shown(S, "squat"))
+        S.TakeFlight("Stormwind", "Goldshire")
+        S.Advance(2)
+        ok(T.Shown(S, "squat"), "squat on the flight")
+    end)
+
+    test("only in towns is off by default and in the options", function()
+        local S = T.Login()
+        eq(S.ns.db.smart.townOnly, false)
+        S.ns.ToggleOptions()
+        local box
+        for _, f in ipairs(S.frames) do
+            if f._type == "CheckButton" and f.Text and tostring(f.Text:GetText()):find("Only remind me in towns") then box = f end
+        end
+        ok(box, "checkbox")
+        box:Click()
+        eq(S.ns.db.smart.townOnly, true)
+    end)
+
     test("bedtime waits for a fight to end", function()
         local S = T.Login({ epoch = At(22, 59) }, BED_ON)
         S.SetCombat(true)

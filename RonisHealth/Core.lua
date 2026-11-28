@@ -57,6 +57,7 @@ local DEFAULTS = {
     smart = {
         moments = true,  -- flights, crafting, sitting, sleeping bags, eating: a nearly due break comes early
         calm = true,     -- a break due while you are busy waits for a calm moment (up to 5 min)
+        townOnly = false, -- out in the world a due break waits for a town, an inn or a flight
         progress = true, -- the squat range grows a little each week you keep up
     },
     -- bedtime: wind-down card (no new dungeon), then bedtime every 10 min
@@ -109,6 +110,7 @@ ns.Clamp = Clamp
 -- ns.waited[kind] seconds a due reminder has waited so far
 -- ns.snoozed[kind] true when the running countdown is a snooze
 ns.left, ns.due, ns.waited, ns.snoozed = {}, {}, {}, {}
+ns.townWait = {} -- breaks that waited for a town ("Only in towns")
 ns.pausedUntil = 0
 local afkSince -- GetTime() when the AFK flag went up
 
@@ -259,6 +261,16 @@ function ns.InQuietInstance()
 end
 
 -- Why a due reminder has to wait, or nil when it can show now.
+-- Town: the game's rested area (inns and cities, IsResting), or a flight.
+function ns.InTown()
+    return ns.Flag(IsResting) or ns.OnTaxi()
+end
+
+-- "Only in towns": a due break waits while you are out in the world.
+function ns.WaitingForTown()
+    return ns.db.smart.townOnly and not ns.InTown()
+end
+
 function ns.Blocker()
     if ns.InCombat() then return "combat" end
     if ns.InQuietInstance() then return "instance" end
@@ -364,13 +376,19 @@ local function TryShow(kind, dt)
         ns.due[kind] = true
         return
     end
+    if ns.WaitingForTown() then
+        ns.due[kind] = true
+        ns.townWait[kind] = true
+        return
+    end
     local busy = ns.db.smart.calm and ns.Busy()
     if busy and waited < ns.CALM_GRACE then
         ns.due[kind] = true
         ns.waited[kind] = waited
         return
     end
-    local ctx = { elapsed = ns.Elapsed(kind), snoozed = ns.snoozed[kind] }
+    local ctx = { elapsed = ns.Elapsed(kind), snoozed = ns.snoozed[kind], town = ns.townWait[kind] }
+    ns.townWait[kind] = nil
     if busy then
         ctx.forced = waited
     elseif waited >= 15 then
@@ -666,6 +684,8 @@ function ns.StatusLines()
                 name, ns.trip.name, ns.trip.missed[kind] or 0)
         elseif ns.due[kind] and ns.InCombat() then
             out[#out + 1] = name .. ": due, waiting until combat ends"
+        elseif ns.due[kind] and ns.WaitingForTown() then
+            out[#out + 1] = name .. ": due, waiting until you are in town or on a flight"
         elseif ns.due[kind] then
             out[#out + 1] = ("%s: due, waiting for a calm moment (at most %s more)"):format(
                 name, ns.Clock(ns.CALM_GRACE - (ns.waited[kind] or 0)))

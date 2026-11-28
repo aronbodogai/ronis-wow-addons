@@ -72,6 +72,7 @@ local wasOnTaxi = false
 local function OnTaxi()
     return ns.Flag(UnitOnTaxi, "player")
 end
+ns.OnTaxi = OnTaxi
 
 -- slot -> node info ({ nodeID, name, position, slotIndex }) on the open taxi map
 local function TaxiNodes()

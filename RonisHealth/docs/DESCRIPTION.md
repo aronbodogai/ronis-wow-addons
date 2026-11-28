@@ -29,7 +29,8 @@ flights. Without it, flight times are estimated from the route's length.
   down, lie on your sleeping bag, sit at a campfire or sit down to eat, and a break that is nearly due (3/4 of
   its time) comes early. The card says why it showed up now.
 - **Busy questing?** A break that comes due mid-pull waits for a calm
-  moment, at most 5 minutes.
+  moment, at most 5 minutes. Or turn on **Only remind me in towns** and it
+  waits until you are in a town, an inn or on a flight.
 - **Squats that grow with you:** start at 8-10, and each week you keep up
   the range goes up a little (9-12, 10-13, ...). On a flight or a crafting
   queue the reps fit the time: a 3-minute flight gets two rounds, a
