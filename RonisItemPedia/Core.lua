@@ -43,11 +43,42 @@ end
 function ns.Normalize(ref)
     if type(ref) == "number" then return "item:" .. ref end
     if type(ref) ~= "string" then return nil end
-    if ref:find("|Hitem:") or ref:find("^item:") then return ref end
+    if ref:find("|Hitem:") or ref:find("^item:") or ref:find("^spell:%d+$") or ref:find("^quest:%d+$")
+        or ref:find("^boosts:%a*$") or ref == "quests:" then return ref end
     local n = tonumber(ref)
     if n then return "item:" .. n end
     local _, link = ns.GetItemInfo(ref) -- by name; only works for cached items
     return link
+end
+
+-- What the window shows: an item ID, "s<spellID>" for a profession spell
+-- page ("spell:123", enchanting formulas), "boosts" for the Boosts plan or
+-- "boosts-<view>" for one kind of boost ("boosts:weapon").
+function ns.LinkKey(link)
+    if link == "boosts:" then return "boosts" end
+    local view = type(link) == "string" and link:match("^boosts:(%a+)$")
+    if view then return "boosts-" .. view end
+    if link == "quests:" then return "quests" end
+    local spell = type(link) == "string" and link:match("^spell:(%d+)")
+    if spell then return "s" .. spell end
+    local quest = type(link) == "string" and link:match("^quest:(%d+)")
+    if quest then return "q" .. quest end
+    return ns.ItemID(link)
+end
+
+-- What a vendor asks for an item, in copper, and how many one purchase
+-- gives (from the client's item data, before reputation discounts).
+local buyPrices, buyCounts
+function ns.BuyPrice(id)
+    if not buyPrices then
+        buyPrices = {}
+        local flat, counts = {}, {}
+        if ns.LoadBuyPrices then flat, counts = ns.LoadBuyPrices() end
+        for i = 1, #flat, 2 do buyPrices[flat[i]] = flat[i + 1] end
+        buyCounts = counts or {}
+    end
+    local price = buyPrices[id]
+    if price then return price, buyCounts[id] or 1 end
 end
 
 ---------------------------------------------------------------------------
@@ -57,6 +88,8 @@ local DEFAULTS = {
     history = {},   -- recently viewed links, newest first
     tab = "Bags",
     pos = nil,
+    browse = {},    -- item browser filters (Browse.lua)
+    boosts = {},    -- Boosts tab slot filter (Boosts.lua)
 }
 
 local function InitDB()
@@ -213,6 +246,38 @@ function ns.TryOpen(link)
     ns.Open(link)
 end
 
+function ns.TryOpenQuest(questID)
+    if type(questID) ~= "number" or questID <= 0 then return end
+    local now = GetTime()
+    if lastID == "q" .. questID and now - lastTime < 0.4 then return end
+    lastID, lastTime = "q" .. questID, now
+    ns.Open("quest:" .. questID)
+end
+
+-- The quest of a frame under the mouse: quest log rows (questID or
+-- questLogIndex) and Questie's tracker lines (.Quest.Id), checking a few
+-- parents since the click often lands on a child (text, icon).
+local function QuestOfFrame(f)
+    for _ = 1, 4 do
+        if type(f) ~= "table" then return nil end
+        if type(f.questID) == "number" and f.questID > 0 then return f.questID end
+        if type(f.Quest) == "table" and type(f.Quest.Id) == "number" then return f.Quest.Id end
+        if type(f.questLogIndex) == "number" and C_QuestLog and C_QuestLog.GetInfo then
+            local info = C_QuestLog.GetInfo(f.questLogIndex)
+            if info and type(info.questID) == "number" and info.questID > 0 then return info.questID end
+        end
+        f = f.GetParent and f:GetParent()
+    end
+end
+
+function ns.QuestUnderMouse()
+    local foci = GetMouseFoci and GetMouseFoci()
+    for _, f in ipairs(type(foci) == "table" and foci or {}) do
+        local q = QuestOfFrame(f)
+        if q then return q end
+    end
+end
+
 local function InstallHooks()
     -- Bags, bank, character sheet, loot, merchant... (Blizzard modified-click path)
     if HandleModifiedItemClick then
@@ -226,8 +291,14 @@ local function InstallHooks()
 
     -- Item links in chat
     hooksecurefunc("SetItemRef", function(link, text, button)
-        if not IsAltKeyDown() or button ~= "LeftButton" then return end
-        if type(link) ~= "string" or not link:find("^item:") then return end
+        if not IsAltKeyDown() or button ~= "LeftButton" or type(link) ~= "string" then return end
+        local quest = tonumber(link:match("^quest:(%d+)"))
+        if quest then
+            if ItemRefTooltip then ItemRefTooltip:Hide() end
+            ns.TryOpenQuest(quest)
+            return
+        end
+        if not link:find("^item:") then return end
         if ItemRefTooltip then ItemRefTooltip:Hide() end
         ns.TryOpen((type(text) == "string" and text:find("|Hitem:")) and text or link)
     end)
@@ -242,21 +313,31 @@ f:SetScript("OnEvent", function(_, event, arg1)
     elseif event == "PLAYER_LOGIN" then
         InstallHooks()
         C_Timer.After(5, function() pcall(ns.StartQuestScan) end) -- let login settle first
+        if ns.Alts then ns.Alts:RecordSoon() end
     elseif event == "GLOBAL_MOUSE_DOWN" then
         -- Anything that shows an item tooltip (also covers bag addons like Bagnon,
         -- quest rewards, auction house rows...). Action buttons are skipped because
         -- Alt-click there is self-cast.
-        if arg1 ~= "LeftButton" or not IsAltKeyDown() or not GameTooltip:IsVisible() then return end
-        local owner = GameTooltip:GetOwner()
-        if owner and owner.action ~= nil then return end
-        local _, link = GameTooltip:GetItem()
-        if link then ns.TryOpen(link) end
+        if arg1 ~= "LeftButton" or not IsAltKeyDown() then return end
+        if GameTooltip:IsVisible() then
+            local owner = GameTooltip:GetOwner()
+            if owner and owner.action ~= nil then return end
+            local _, link = GameTooltip:GetItem()
+            if link then
+                ns.TryOpen(link)
+                return
+            end
+        end
+        -- no item: a quest log row or a line of Questie's tracker
+        local quest = ns.QuestUnderMouse()
+        if quest then ns.TryOpenQuest(quest) end
     elseif event == "GET_ITEM_INFO_RECEIVED" then
         if ns.UI and ns.UI.OnItemInfo then ns.UI:OnItemInfo(arg1) end
     elseif event == "BAG_UPDATE_DELAYED" then
         if ns.UI and ns.UI.OnDataChanged then ns.UI:OnDataChanged(false) end
     elseif event == "QUEST_LOG_UPDATE" then
         if ns.UI and ns.UI.OnQuestLog then ns.UI:OnQuestLog() end
+        if ns.Alts then ns.Alts:RecordSoon() end
     elseif event == "ZONE_CHANGED_NEW_AREA" then
         -- distances to vendors/mobs changed a lot
         if ns.UI and ns.UI.OnDataChanged then ns.UI:OnDataChanged(true) end
@@ -279,6 +360,25 @@ SlashCmdList.RONISITEMPEDIA = function(msg)
     msg = strtrim(msg or "")
     if msg == "" then
         ns.Toggle()
+    elseif msg == "browse" then
+        ns.db.tab = "Browse"
+        ns.UI:Create()
+        ns.UI.frame:Show()
+        ns.UI:Render()
+    elseif msg == "boosts" then
+        ns.db.tab = "Boosts"
+        ns.Open("boosts:")
+    elseif msg == "quests" or msg:match("^quests? ") then
+        -- /pedia quest 1234 opens a quest, /pedia quest <name> searches
+        local arg = strtrim(msg:match("^quests?%s+(.*)$") or "")
+        if tonumber(arg) then
+            ns.Open("quest:" .. tonumber(arg))
+        else
+            ns.db.tab = "Quests"
+            ns.UI:Create()
+            ns.UI.search:SetText(arg)
+            ns.Open("quests:")
+        end
     elseif msg == "reset" then
         ns.db.pos = nil
         if ns.UI.frame then
@@ -299,16 +399,19 @@ local function BuildHubPage(page)
     local H = RonisHub
     local w = page:GetWidth()
     local y = 4
-    local intro = H:Label(page, "Alt + Left-Click any item to open it. /pedia <name> looks an item up by name.",
-        "GameFontHighlight", w)
+    local intro = H:Label(page, "Alt + Left-Click any item to open it. /pedia <name> looks an item up, "
+        .. "/pedia browse opens the item browser, /pedia boosts what to use at your level, "
+        .. "/pedia quest <name> finds quests.", "GameFontHighlight", w)
     intro:SetPoint("TOPLEFT", page, "TOPLEFT", 4, -y)
-    y = y + 36
+    y = y + math.max(36, (intro.GetStringHeight and intro:GetStringHeight() or 0) + 10)
     local open = H:Button(page, "Open ItemPedia", 130, function() ns.Toggle() end)
     open:SetPoint("TOPLEFT", page, "TOPLEFT", 4, -y)
+    local browse = H:Button(page, "Browse items", 110, function() SlashCmdList.RONISITEMPEDIA("browse") end)
+    browse:SetPoint("LEFT", open, "RIGHT", 6, 0)
     local reset = H:Button(page, "Reset window position", 160, function()
         SlashCmdList.RONISITEMPEDIA("reset")
     end)
-    reset:SetPoint("LEFT", open, "RIGHT", 6, 0)
+    reset:SetPoint("LEFT", browse, "RIGHT", 6, 0)
     y = y + 34
     local more = H:Label(page, "Every icon in the window is clickable. Your mouse's side buttons go back and forward.",
         "GameFontDisableSmall", w)

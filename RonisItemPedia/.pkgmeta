@@ -27,4 +27,5 @@ ignore:
   - RonisMailMats
   - RonisHealth
   - RonisItemPedia/tools
+  - RonisItemPedia/tests
   - RonisItemPedia/docs

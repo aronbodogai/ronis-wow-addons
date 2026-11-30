@@ -171,6 +171,9 @@ end
 -- spread over frames after login to avoid a hitch.
 ---------------------------------------------------------------------------
 local questsByItem       -- [itemID] = { questID, ... } once ready
+local chainPrev          -- [questID] = { quests whose next step (or breadcrumb target) it is }
+local chainUnlocks       -- [questID] = { quests that need it done first }
+local questsByZone       -- [zoneOrSort] = { questID, ... }
 local QUESTS_PER_FRAME = 250
 
 function ns.QuestIndexReady()
@@ -184,12 +187,14 @@ function ns.StartQuestScan()
     if not ok or type(ids) ~= "table" then return end
     ns.questScanning = true
     local index, i = {}, 1
-    local function add(item, q)
-        if type(item) ~= "number" then return end
-        local t = index[item]
-        if not t then t = {}; index[item] = t end
-        if t[#t] ~= q then t[#t + 1] = q end
+    local prev, unlocks, zones = {}, {}, {}
+    local function Add(t, key, q)
+        if type(key) ~= "number" or key <= 0 then return end
+        local l = t[key]
+        if not l then l = {}; t[key] = l end
+        if l[#l] ~= q then l[#l + 1] = q end
     end
+    local function add(item, q) Add(index, item, q) end
     local ticker
     ticker = C_Timer.NewTicker(0, function()
         local stop = math.min(i + QUESTS_PER_FRAME - 1, #ids)
@@ -200,10 +205,18 @@ function ns.StartQuestScan()
                 if type(o) == "table" then add(o[1], q) end
             end
             for _, item in ipairs(List(Get("QuestDB", q, "requiredSourceItems"))) do add(item, q) end
+            -- chains: the quest that leads here, the quests this one unlocks
+            Add(prev, Get("QuestDB", q, "nextQuestInChain"), q)
+            Add(prev, Get("QuestDB", q, "breadcrumbForQuestId"), q)
+            for _, key in ipairs({ "preQuestSingle", "preQuestGroup" }) do
+                for _, pre in ipairs(List(Get("QuestDB", q, key))) do Add(unlocks, pre, q) end
+            end
+            Add(zones, Get("QuestDB", q, "zoneOrSort"), q)
         end
         i = stop + 1
         if i > #ids then
             ticker:Cancel()
+            chainPrev, chainUnlocks, questsByZone = prev, unlocks, zones
             questsByItem, ns.questScanning = index, false
             if ns.UI and ns.UI.OnDataChanged then ns.UI:OnDataChanged(true) end
             ns.StartTrainerScan()
@@ -219,18 +232,12 @@ end
 -- Quest IDs in the player's quest log.
 local function QuestLogIDs()
     local ids = {}
-    local n = (GetNumQuestLogEntries and GetNumQuestLogEntries())
-        or (C_QuestLog and C_QuestLog.GetNumQuestLogEntries and C_QuestLog.GetNumQuestLogEntries()) or 0
-    for i = 1, n do
-        local q, header
-        if GetQuestLogTitle then
-            local _, _, _, isHeader, _, _, _, questID = GetQuestLogTitle(i)
-            q, header = questID, isHeader
-        elseif C_QuestLog and C_QuestLog.GetInfo then
-            local info = C_QuestLog.GetInfo(i)
-            q, header = info and info.questID, info and info.isHeader
-        end
-        if not header and type(q) == "number" and q > 0 then ids[#ids + 1] = q end
+    -- Forever has only the C_QuestLog API (no GetQuestLogTitle)
+    if not (C_QuestLog and C_QuestLog.GetNumQuestLogEntries and C_QuestLog.GetInfo) then return ids end
+    for i = 1, C_QuestLog.GetNumQuestLogEntries() or 0 do
+        local info = C_QuestLog.GetInfo(i)
+        local q = info and info.questID
+        if info and not info.isHeader and type(q) == "number" and q > 0 then ids[#ids + 1] = q end
     end
     return ids
 end
@@ -274,7 +281,99 @@ local function AvailableToPlayer(q)
     return playerRaceBit == 0 or band(mask, playerRaceBit) ~= 0
 end
 
-local IsQuestDone = (C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted) or IsQuestFlaggedCompleted
+local function Ask(fn, q)
+    if type(fn) ~= "function" then return nil end
+    local ok, v = pcall(fn, q)
+    if ok then return v end
+end
+
+-- Where the player stands with a quest: "done" (turned in), "ready" (in the
+-- quest log, objectives complete), "active" (in the quest log), "todo", or
+-- nil when this client can't tell.
+function ns.QuestStatus(q)
+    local CQ = C_QuestLog or {}
+    local isDone = CQ.IsQuestFlaggedCompleted or IsQuestFlaggedCompleted
+    if Ask(isDone, q) then return "done" end
+    -- Questie keeps its own list of turned-in quests
+    local qc = Questie and type(Questie.db) == "table" and type(Questie.db.char) == "table" and Questie.db.char.complete
+    if type(qc) == "table" and qc[q] then return "done" end
+    local onQuest = Ask(CQ.IsOnQuest, q)
+    if onQuest == nil and CQ.GetLogIndexForQuestID then
+        local index = Ask(CQ.GetLogIndexForQuestID, q)
+        onQuest = type(index) == "number" and index > 0
+    end
+    if onQuest then
+        if Ask(CQ.ReadyForTurnIn, q) or Ask(CQ.IsComplete, q) then return "ready" end
+        return "active"
+    end
+    if isDone or onQuest ~= nil or type(qc) == "table" then return "todo" end
+end
+
+---------------------------------------------------------------------------
+-- Quest chains. Questie links a quest to the next step (nextQuestInChain,
+-- breadcrumbForQuestId) and to the quests it needs first (preQuestSingle:
+-- any one of them, preQuestGroup: all of them). The scan above indexes the
+-- links backwards.
+---------------------------------------------------------------------------
+local function Usable(q)
+    return type(q) == "number" and q > 0 and Get("QuestDB", q, "name") ~= nil and AvailableToPlayer(q)
+end
+
+local function PrevStep(q)
+    local cands = {}
+    for _, p in ipairs(List(chainPrev and chainPrev[q])) do cands[#cands + 1] = p end
+    for _, p in ipairs(List(Get("QuestDB", q, "preQuestSingle"))) do cands[#cands + 1] = p end
+    local group = List(Get("QuestDB", q, "preQuestGroup"))
+    if #group == 1 then cands[#cands + 1] = group[1] end
+    for _, p in ipairs(cands) do
+        if Usable(p) then return p end
+    end
+end
+
+local function NextStep(q)
+    for _, key in ipairs({ "nextQuestInChain", "breadcrumbForQuestId" }) do
+        local n = Get("QuestDB", q, key)
+        if Usable(n) then return n end
+    end
+    -- the only quest (for this character) that needs this one done first
+    local only
+    for _, n in ipairs(List(chainUnlocks and chainUnlocks[q])) do
+        if Usable(n) then
+            if only then return nil end
+            only = n
+        end
+    end
+    return only
+end
+
+local chainCache = {}
+-- The chain a quest belongs to, first step first, and its position in it;
+-- nil when the quest stands alone.
+function ns.QuestChain(q)
+    if chainCache[q] then return chainCache[q].ids, chainCache[q].pos end
+    local back, seen = {}, { [q] = true }
+    local p = PrevStep(q)
+    while p and not seen[p] and #back < 30 do
+        seen[p] = true
+        back[#back + 1] = p
+        p = PrevStep(p)
+    end
+    local ids = {}
+    for k = #back, 1, -1 do ids[#ids + 1] = back[k] end
+    ids[#ids + 1] = q
+    local pos = #ids
+    local n = NextStep(q)
+    while n and not seen[n] and #ids < 40 do
+        seen[n] = true
+        ids[#ids + 1] = n
+        n = NextStep(n)
+    end
+    if #ids < 2 then ids, pos = nil, nil end
+    if chainPrev then
+        chainCache[q] = { ids = ids, pos = pos }
+    end
+    return ids, pos
+end
 
 local function QuestRow(q, player)
     local name = Get("QuestDB", q, "name")
@@ -287,10 +386,10 @@ local function QuestRow(q, player)
     }
     local zoneOrSort = Get("QuestDB", q, "zoneOrSort")
     if type(zoneOrSort) == "number" and zoneOrSort > 0 then row.questZone = ZoneName(zoneOrSort) end
-    if IsQuestDone then
-        local ok, done = pcall(IsQuestDone, q)
-        row.done = ok and done or nil
-    end
+    row.status = ns.QuestStatus(q)
+    row.done = row.status == "done" or nil
+    local chain, pos = ns.QuestChain(q)
+    if chain then row.chainPos, row.chainLen = pos, #chain end
     -- quest giver: first NPC, else first object (item-started quests have no map spot)
     local starters = List(Get("QuestDB", q, "startedBy"))
     local npc, obj = List(starters[1])[1], List(starters[2])[1]
@@ -312,6 +411,169 @@ local function SortQuests(rows)
         if la ~= lb then return la < lb end
         return a.name < b.name
     end)
+end
+
+local function ObjectRow(objID, player)
+    local name = Get("ObjectDB", objID, "name")
+    if not name then return nil end
+    local row = { kind = "object", id = objID, name = name }
+    Locate(row, Get("ObjectDB", objID, "spawns"), player)
+    return row
+end
+
+-- The giver or turn-in point of a quest: { npc IDs }, { object IDs }
+local function EndRow(ends, player)
+    ends = List(ends)
+    local npc, obj = List(ends[1])[1], List(ends[2])[1]
+    return (npc and NpcRow(npc, nil, player)) or (obj and ObjectRow(obj, player)) or nil
+end
+
+local MAX_ZONE_QUESTS = 60
+
+-- Everything the quest page shows. Nil when Questie doesn't know the quest.
+function ns.QuestPage(q)
+    if not Get("QuestDB", q, "name") then return nil end
+    local px, py, pinst = PlayerWorldPos()
+    local player = px and { px, py, pinst } or nil
+    local row = QuestRow(q, player)
+    local p = { quest = q, row = row, text = {}, items = {}, mobs = {}, objects = {} }
+    for _, line in ipairs(List(Get("QuestDB", q, "objectivesText"))) do
+        if type(line) == "string" and line ~= "" then p.text[#p.text + 1] = line end
+    end
+    local flags = Get("QuestDB", q, "specialFlags")
+    p.repeatable = type(flags) == "number" and flags % 2 == 1
+    p.minLevel = Get("QuestDB", q, "requiredLevel")
+
+    -- given by / turn in to
+    local starts = List(Get("QuestDB", q, "startedBy"))
+    p.giver = EndRow(starts, player)
+    p.startItem = List(starts[3])[1]
+    p.finisher = EndRow(Get("QuestDB", q, "finishedBy"), player)
+
+    -- objectives: items to bring, creatures to kill, objects to use
+    local seen = {}
+    local function AddItem(id)
+        if type(id) == "number" and not seen[id] then
+            seen[id] = true
+            p.items[#p.items + 1] = id
+        end
+    end
+    local obj = List(Get("QuestDB", q, "objectives"))
+    for _, o in ipairs(List(obj[3])) do AddItem(List(o)[1]) end
+    for _, id in ipairs(List(Get("QuestDB", q, "requiredSourceItems"))) do AddItem(id) end
+    local source = Get("QuestDB", q, "sourceItemId")
+    if type(source) == "number" and source > 0 then p.sourceItem = source end
+    for _, o in ipairs(List(obj[1])) do
+        local r = NpcRow(List(o)[1], nil, player)
+        if r then p.mobs[#p.mobs + 1] = r end
+    end
+    for _, o in ipairs(List(obj[2])) do
+        local r = ObjectRow(List(o)[1], player)
+        if r then p.objects[#p.objects + 1] = r end
+    end
+
+    -- the chain, then other quests it needs or opens
+    local chain, pos = ns.QuestChain(q)
+    local inChain = {}
+    if chain then
+        p.chain, p.chainPos = {}, pos
+        for k, id in ipairs(chain) do
+            inChain[id] = true
+            local r = id == q and row or QuestRow(id, player)
+            if r then
+                r.step, r.current = k, id == q or nil
+                p.chain[#p.chain + 1] = r
+            end
+        end
+    end
+    local function Rows(ids)
+        local out = {}
+        for _, id in ipairs(ids) do
+            if not inChain[id] and id ~= q and Usable(id) then
+                local r = QuestRow(id, player)
+                if r then out[#out + 1] = r end
+            end
+        end
+        return out
+    end
+    local needs = {}
+    for _, key in ipairs({ "preQuestGroup", "preQuestSingle" }) do
+        for _, id in ipairs(List(Get("QuestDB", q, key))) do needs[#needs + 1] = id end
+    end
+    p.requires = Rows(needs)
+    p.requiresAll = #List(Get("QuestDB", q, "preQuestGroup")) > 1
+    p.opens = Rows(List(chainUnlocks and chainUnlocks[q]))
+    SortQuests(p.opens)
+
+    -- the other quests of the zone, by level (quests with a sort instead of a
+    -- zone, like class quests, list that sort)
+    local zone = Get("QuestDB", q, "zoneOrSort")
+    if type(zone) == "number" and zone > 0 and questsByZone then
+        p.zoneName = ZoneName(zone)
+        local list = {}
+        for _, id in ipairs(questsByZone[zone] or {}) do
+            if Usable(id) then
+                local r = QuestRow(id, nil)
+                if r then
+                    r.current = id == q or nil
+                    list[#list + 1] = r
+                end
+            end
+        end
+        table.sort(list, function(a, b)
+            local la, lb = tonumber(a.level) or 0, tonumber(b.level) or 0
+            if la ~= lb then return la < lb end
+            return a.name < b.name
+        end)
+        p.zoneTotal = #list
+        for k = #list, MAX_ZONE_QUESTS + 1, -1 do list[k] = nil end
+        p.zoneQuests = list
+    end
+    return p
+end
+
+-- Quest IDs whose name contains the text (any case), lowest level first.
+function ns.FindQuests(text, limit)
+    local qdb = DB("QuestDB")
+    if not (qdb and type(qdb.GetAllIds) == "function" and type(text) == "string" and text ~= "") then return {} end
+    local id = tonumber(text)
+    if id then return Usable(id) and { id } or {} end
+    local ok, ids = pcall(qdb.GetAllIds)
+    if not ok or type(ids) ~= "table" then return {} end
+    local needle, out = text:lower(), {}
+    for _, q in ipairs(ids) do
+        local name = Get("QuestDB", q, "name")
+        if type(name) == "string" and name:lower():find(needle, 1, true) and AvailableToPlayer(q) then
+            out[#out + 1] = q
+        end
+    end
+    table.sort(out, function(a, b)
+        local la, lb = tonumber(Get("QuestDB", a, "questLevel")) or 0, tonumber(Get("QuestDB", b, "questLevel")) or 0
+        if la ~= lb then return la < lb end
+        return a < b
+    end)
+    if limit then
+        for k = #out, limit + 1, -1 do out[k] = nil end
+    end
+    return out
+end
+
+-- Does Questie know a vendor that sells the item?
+function ns.HasVendor(itemID)
+    return #List(Get("ItemDB", itemID, "vendors")) > 0
+end
+
+function ns.QuestName(q)
+    return Get("QuestDB", q, "name")
+end
+
+-- A quest row for lists (no distances; the map button still works).
+function ns.QuestPageRow(q)
+    return QuestRow(q, nil)
+end
+
+function ns.QuestLogQuestIDs()
+    return QuestLogIDs()
 end
 
 -- Returns { drops = {rows}, dropsTotal, objects = {rows}, objectsTotal,
@@ -524,9 +786,83 @@ function ns.LearnSources(recipe)
 end
 
 ---------------------------------------------------------------------------
--- Show on map: Questie pins every spawn, the world map opens on the nearest.
+-- Show on map: Questie pins every spawn, the world map opens on the nearest
+-- and our own marker shows where it is.
 ---------------------------------------------------------------------------
 local shown -- { id, kind } of the last NPC/object we pinned
+
+-- The marker sits on the world map canvas, so it is only visible while the
+-- map it belongs to is shown. A click removes it.
+local marker
+
+local function SyncMarker()
+    if not (marker and marker.mapID) then return end
+    local canvas = marker:GetParent()
+    local current = WorldMapFrame.GetMapID and WorldMapFrame:GetMapID()
+    local w, h = canvas:GetWidth(), canvas:GetHeight()
+    if current ~= marker.mapID or not (w and h and w > 0 and h > 0) then
+        marker:SetAlpha(0)
+        marker:EnableMouse(false)
+        return
+    end
+    marker:ClearAllPoints()
+    marker:SetPoint("BOTTOM", canvas, "TOPLEFT", marker.x / 100 * w, -marker.y / 100 * h)
+    marker:SetAlpha(1)
+    marker:EnableMouse(true)
+end
+ns.SyncMapMarker = SyncMarker
+
+local function Marker()
+    if marker then return marker end
+    local wm = WorldMapFrame
+    local canvas = wm and wm.ScrollContainer and wm.ScrollContainer.Child
+    if not canvas then return nil end
+    marker = CreateFrame("Button", "RonisItemPediaMapMarker", canvas)
+    marker:SetSize(40, 40)
+    marker:SetFrameStrata("TOOLTIP")
+    marker:SetFrameLevel(1000)
+    local icon = marker:CreateTexture(nil, "OVERLAY")
+    icon:SetAllPoints()
+    icon:SetTexture("Interface\\Minimap\\Minimap-Waypoint-MapPin-Tracked")
+    marker.icon = icon
+    marker:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    marker:SetScript("OnClick", function(self)
+        self.mapID = nil
+        self:Hide()
+        GameTooltip:Hide()
+    end)
+    marker:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:AddLine(ns.TITLE or "Roni's ItemPedia", 1, 0.82, 0)
+        if self.label then GameTooltip:AddLine(self.label, 1, 1, 1, true) end
+        GameTooltip:AddLine("Click to remove the marker.", 0.4, 0.8, 1)
+        GameTooltip:Show()
+    end)
+    marker:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    -- follow the map: other zones hide it, and the canvas may get its size late
+    local function Later()
+        SyncMarker()
+        C_Timer.After(0.05, SyncMarker)
+    end
+    if wm.OnMapChanged then hooksecurefunc(wm, "OnMapChanged", Later) end
+    if wm.HookScript then wm:HookScript("OnShow", Later) end
+    marker:Hide()
+    return marker
+end
+
+local function PlaceMarker(row)
+    local m = row.mapID and row.x and row.y and Marker()
+    if not m then return end
+    local label = row.pinName or row.name or "?"
+    if row.quest then label = row.name .. ": " .. label end
+    m.mapID, m.x, m.y = row.mapID, row.x, row.y
+    m.label = string.format("%s\n%s (%.1f, %.1f)", label, row.zone or "?", row.x, row.y)
+    m:Show()
+    SyncMarker()
+    -- the map may still be setting itself up
+    C_Timer.After(0.05, SyncMarker)
+    C_Timer.After(0.25, SyncMarker)
+end
 
 function ns.ShowOnMap(row)
     local qmap = Module("QuestieMap")
@@ -539,17 +875,18 @@ function ns.ShowOnMap(row)
     end
 
     if row.mapID then
-        if C_Map and C_Map.OpenWorldMap then
-            -- Blizzard's own path; avoids tainting the world map
-            if InCombatLockdown() then
-                ns.Print("can't open the map in combat.")
-            else
-                C_Map.OpenWorldMap(row.mapID)
-            end
-        elseif WorldMapFrame then
-            if not WorldMapFrame:IsShown() then ToggleWorldMap() end
-            WorldMapFrame:SetMapID(row.mapID)
+        local wm = WorldMapFrame
+        if InCombatLockdown() then
+            ns.Print("can't open the map in combat; open it yourself, the place is marked.")
+        elseif wm and wm:IsShown() and wm.SetMapID then
+            pcall(wm.SetMapID, wm, row.mapID) -- map already open: only switch the zone
+        elseif C_Map and C_Map.OpenWorldMap then
+            pcall(C_Map.OpenWorldMap, row.mapID) -- Blizzard's own path; avoids tainting the world map
+        elseif wm then
+            if not wm:IsShown() then ToggleWorldMap() end
+            wm:SetMapID(row.mapID)
         end
+        PlaceMarker(row)
     end
 
     if row.x then

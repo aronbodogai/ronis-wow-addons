@@ -1,0 +1,11 @@
+{
+  "name": "ronisitempedia-tests",
+  "private": true,
+  "description": "Offline tests for Roni's ItemPedia: runs the addon in a Lua VM against a mocked WoW Forever client.",
+  "scripts": {
+    "test": "node run.js"
+  },
+  "devDependencies": {
+    "fengari": "0.1.4"
+  }
+}

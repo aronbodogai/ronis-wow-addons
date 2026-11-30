@@ -1,0 +1,36 @@
+name: Test Roni's ItemPedia
+
+# Runs the offline test suite (RonisItemPedia/tests) on every push and pull
+# request that touches the addon.
+
+on:
+  push:
+    paths:
+      - 'RonisItemPedia/**'
+      - '*/RonisHub.lua' # the shared copies must stay identical
+      - '.github/workflows/test-itempedia.yml'
+  pull_request:
+    paths:
+      - 'RonisItemPedia/**'
+      - '*/RonisHub.lua' # the shared copies must stay identical
+      - '.github/workflows/test-itempedia.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: RonisItemPedia/tests
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm test
+        env:
+          REFRESH_API: '1' # always check against the current Forever API dump

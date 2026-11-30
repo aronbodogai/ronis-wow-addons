@@ -11,17 +11,81 @@ A Factoriopedia-style item window.
 - **Alt + Left-Click** an item anywhere (bags, bank, character sheet, loot,
   vendors, chat links, quest rewards, auction rows, Bagnon...) to inspect it.
   Action bar buttons are skipped because Alt-click there is self-cast.
-- Left: search box (finds any item by name or ID) plus **Bags / Quests / Recent** item grids.
+- **Alt + Left-Click** a quest (quest log, Questie tracker, chat link) to open
+  its quest page with the chain and prerequisites.
+- Left: search box (finds any item by name or ID) plus **Bags / Quests / Recent / Browse** item grids and the **Boosts** pages.
+  **Quests** lists what the quests in your log ask for (needs QuestieDB):
+  tradable items first, then the quest items only you can get, each under
+  its own header, then the tradable items your other characters' quests need
+  (saved per character in `RonisItemPediaDB.chars`), one header per
+  character. A **Characters** panel beside the window picks whose show.
+- **Browse** (`/pedia browse`): every item in the game, plus every enchanting
+  formula, narrowed by a filter panel docked beside the window. Category,
+  type and slot first (Weapons / Two-Handed Axes, Armor / Plate / Head,
+  Enchants / Wrist...), then filters that depend on the category: quality,
+  required and item level, DPS, speed and damage for weapons, armor, bag
+  slots, skill for recipes and enchants, "used by" a profession for trade
+  goods, restores health / mana / buffs for consumables, chance on hit, Use:,
+  Equip: and set items for gear, and up to three stats with a minimum
+  (spell damage counts spell power too). With Auctionator or TradeSkillMaster
+  loaded there is also an auction price range and sort (Auctionator's last
+  scan first, then TSM's `dbmarket`); without them the price filter is
+  hidden. **Usable by me** checks class, race,
+  armor and weapon types, profession ranks and reputation; **My level or
+  lower** the required level. Sort by item level, required level, quality,
+  name, DPS, armor, skill or the first stat; filters are saved.
+  Enchanting formulas open their own page (reagents, where to learn it,
+  description).
+- **Boosts** (`/pedia boosts`, Boosts.lua, BoostSet.lua, Bags.lua): the left list
+  shows **Your plan** and a row per kind of boost (Weapon, Armor enchants,
+  Elixirs and flasks, Scrolls, Food, Potions, Utility, Bandages, Bags) with how many
+  families (Bags: upgrades) it has. The search box sets class, level and kind (`mage 40`,
+  `oil`). **Spending** and **Spec** dropdowns sit in the page header.
+  - **Your plan** (`boosts:`): **Your set** and **Camp** side by side. The set
+    is one food, one weapon buff and the elixirs and scrolls that stack,
+    scored for your spec (our own stat weights) at a spending level (Budget,
+    Best value, Max, Luxury), with cost per hour (hover for price, duration
+    and points); its total and the price age are in the header. Camp ranks
+    the camp features (crafted by professions, one class buff copy each for
+    an hour) for your spec, three for a Basic Campfire. A set elixir or
+    scroll that a camp buff replaces says "skip at camp".
+  - **A kind** (`boosts:weapon`, `boosts:armor`...): consumables and enchants
+    in families (Armor Kit, Sharpening Stone, Wizard Oil, "Wrist - Stamina",
+    Agility elixirs...), each with its best usable member, the weaker ones
+    and the next one, with auction prices (formulas: reagent cost), in
+    sections by what you pick one of (weapon enchant, stone/oil/poison, one
+    enchant or armor kit per slot, flask, Well Fed, potions; elixirs and
+    scrolls stack). Utility potions, elixirs and gadgets have their own
+    sections. What your set uses is marked "in your set".
+  - **Bags** (`boosts:bags`): your four bag slots and the reagent bag slot,
+    then the bigger bags you can buy (cheapest of each size, with price per
+    extra slot, "biggest" and "best value"), then the special bags your class
+    and professions fill: soul bag (warlock), quiver or ammo pouch (hunter,
+    by what the ranged weapon fires), herb bag (Herbalism, Alchemy),
+    enchanting, mining (Mining, Blacksmithing, Engineering), leatherworking
+    (Leatherworking, Skinning) and the rest, and a reagent bag for anyone
+    with a profession. Each compares with the one you have. The auction
+    house scan prices these bags too.
+  Item pages show the family as **Alternatives**.
+- **Scan boost prices** (AhScan.lua): a button on the auction house frame
+  prices every boost item for your class and level (cheapest tenth of the
+  listed quantity), saved in `RonisItemPediaDB.ahScan` and used before
+  Auctionator and TSM.
 - Right: header, then sections:
   - **Created by**: every recipe that makes the item (reagents -> product), with
     skill levels and where to learn it (recipe item and its vendor, or the nearest trainers)
   - **Teaches**: for patterns/plans/formulas, the recipe they teach
   - **Used in**: every recipe that uses the item, grouped by profession
-  - **Required for quests**: quests needing the item, with level, zone, giver and map button
+  - **Required for quests**: quests needing the item, with level, zone, giver, map button
+    and your status (completed, ready to turn in, in quest log, not done)
+    and chain step; click a quest for its page (chain, objectives, giver and
+    turn-in, quests it needs and opens, other quests of the zone)
   - **Dropped by**: NPCs with rank, level, zone, distance and drop chance (when known)
-  - **Contained in**, **Gathered from**, **Sold by** (nearest first), **Quest reward**
-  - Map button on NPC/object rows: Questie pins every spawn and the world
-    map opens on the nearest one
+  - **Contained in**, **Gathered from**, **Sold by** (nearest first, with the
+    vendor price from the client data), **Quest reward**
+  - Map button on NPC/object rows: the world map opens on the nearest spawn
+    with our own pin on it (hover for coordinates, click to remove); Questie
+    pins every spawn too when loaded
   - **Properties** (quality, type, ilvl, stack size, vendor price, Auctionator
     price, how many you own) and the full tooltip **Description**
 - Every icon is clickable; back/forward buttons (or mouse buttons 4/5) walk
@@ -36,8 +100,16 @@ Data sources:
   from QuestieDB (installed with Questie) when it is loaded. Questie only ships
   drop chances for quest-related items, so most drops show no percentage.
 
-Commands: `/pedia` toggles, `/pedia <item link | id | name>` opens an item,
-`/pedia reset` recenters the window.
+- Item browser: `Data/ItemBrowse.lua`, generated by `tools/gen_item_browse.js`
+  from the same client tables (category, slot, levels, weapon damage, armor,
+  stats, Use/Equip/chance-on-hit effects, requirements, enchant slots and
+  stats). Weapon damage, armor and stat values use the client's own formulas
+  (ItemDamage*, ItemArmor*, RandPropPoints budgets), checked against known
+  items in the tests. The browser builds its records the first time it opens.
+
+Commands: `/pedia` toggles, `/pedia browse` opens the item browser,
+`/pedia boosts` the Boosts page, `/pedia quest <name | id>` finds a quest,
+`/pedia <item link | id | name>` opens an item, `/pedia reset` recenters the window.
 
 Regenerating recipes after a game patch:
 
@@ -45,6 +117,13 @@ Regenerating recipes after a game patch:
     # https://wago.tools/db2/<Table>/csv?build=<build> into a folder, then:
     node RonisItemPedia/tools/gen_recipes.js <csv-folder> <build> > RonisItemPedia/Data/Recipes.lua
     node RonisMailMats/tools/gen_reagents.js > RonisMailMats/Data/Reagents.lua
+    # item browser (the tables it needs are listed at the top of the script)
+    node RonisItemPedia/tools/gen_item_browse.js <csv-folder> <build> > RonisItemPedia/Data/ItemBrowse.lua
+
+Tests: `cd RonisItemPedia/tests && npm install && npm test` (same harness as
+MailMats and Health, `.github/workflows/test-itempedia.yml`). They load the
+real data files and drive the browser panel: categories, filters, stats,
+usable-by-me, saved filters, enchant pages.
 
 ## RonisMailMats — "Roni's MailMats"
 

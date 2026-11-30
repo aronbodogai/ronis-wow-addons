@@ -1,5 +1,125 @@
 # Roni's ItemPedia
 
+## v0.8.0
+
+- **Bags** on the Boosts tab: your bags with their slots (and empty bag
+  slots), the bigger bags you could buy with their price and the price per
+  extra slot, and the bags your class and professions use: a soul bag for
+  warlocks, a quiver or ammo pouch for hunters (whichever your ranged
+  weapon fires), herb, enchanting, mining and leatherworking bags for the
+  professions that fill them, and a reagent bag if you have a profession.
+  **Scan boost prices** at the auction house now prices these bags too.
+- **The Boosts tab, redesigned.** It opens on **Your plan**: your set and
+  the best camp features side by side, with what the set costs an hour and
+  how old the prices are at the top. The list on the left now names its
+  pages: Your plan, then Weapon, Armor enchants, Elixirs and flasks,
+  Scrolls, Food, Potions, Utility and Bandages, each with how many kinds of
+  boost it has. Spending level and spec are dropdowns in the page header.
+  The Boost Filters panel is gone: the Armor enchants page has a section per
+  slot. Boosts in your set are marked "in your set" on their page, and back
+  and forward move between the Boosts pages.
+- **Your set** on the Boosts page: one food, one weapon stone or oil, and
+  the elixirs and scrolls that stack (never two on the same stat), picked for
+  your spec at a spending level: **Budget** (nearly free), **Best value**
+  (upgrades worth their price at your level), **Max** (strongest on sale)
+  or **Luxury** (adds health, armor and regeneration, and a flask from 50).
+  Each item shows its price, cost per hour and duration; the set shows its
+  total per hour. Pick the spending level and spec in the page header.
+  Buff durations now come from the client data.
+- **Camp** on the Boosts page: the camp features best for your spec
+  (Lodestone, Sharpening Wheel, First Aid Kit, Faction Banner, Incense
+  Candle, Camp Chair, Fish Bowl, Mana Well, Enchanted Lute), what each gives
+  at your level, which profession crafts it and what it costs. A Basic
+  Campfire holds three. Elixirs and scrolls in your set that a camp buff
+  replaces are marked. Buff amounts come from the client data at level 60
+  and are scaled down by level as an estimate.
+- **Scan boost prices**: a button on the auction house frame looks up every
+  boost item for your class and level (food, stones and oils, elixirs,
+  scrolls, flasks, potions) and saves the price of the cheapest tenth of
+  each listing with the time. Boosts and the item browser use these before
+  Auctionator and TSM. An addon can only read the auction house while it is
+  open, so the scan is as fresh as your last visit.
+
+- **Item browser.** The new **Browse** tab (or `/pedia browse`) lists every
+  item in the game and every enchanting formula, with a filter panel beside
+  the window. Pick a category, type and slot (Weapons / Two-Handed Axes,
+  Armor / Plate / Head, Enchants / Wrist...), then narrow it down with
+  filters for that category:
+  - all: quality, required level, item level, **Usable by me** (class, race,
+    armor and weapon types, profession ranks, reputation), **My level or
+    lower**, tradable, crafted by a profession
+  - weapons: DPS, speed, min. and max. damage
+  - armor: armor; bags and quivers: slots
+  - weapons and armor: chance on hit / proc, Use: effect, Equip: effect,
+    part of a set
+  - consumables: restores health, restores mana, gives a stat buff, utility
+    effect (water breathing, slow fall...)
+  - recipes and enchants: skill; trade goods: used by a profession
+  - up to three stats with a minimum (Stamina at least 10, Spell Damage,
+    Fire Resistance...). Spell damage also counts spell power.
+  - with Auctionator or TradeSkillMaster installed: auction price range
+    (type gold, like 2.5, or 2g50s) and "has an auction price". Prices come
+    from Auctionator's last scan, or TSM's market value.
+  Sort by item level, required level, quality, name, AH price, DPS, armor,
+  skill or the first stat, either way. Filters are remembered. The search
+  box narrows the results by name.
+- **Boosts.** The new **Boosts** tab (or `/pedia boosts`) shows what is worth
+  using at your class and level: armor kits, sharpening stones and
+  weightstones, wizard and mana oils, poisons, enchants (formulas and
+  enchant scrolls), elixirs, scrolls, buff food, potions, bandages, food and
+  drink. For each kind it picks the best one you can use, with the weaker
+  and cheaper ones and the next one to come beside it, and their auction
+  prices (enchants: what the reagents cost). Type a level or class in the
+  search box (40, mage 40) to plan ahead. Boosts are grouped by what you
+  pick one of: weapon enchant, stone/oil/poison (on top of the enchant),
+  one enchant or armor kit per armor slot, flask, Well Fed food, potions
+  (shared cooldown); elixirs and scrolls of different kinds stack.
+  **Utility** boosts for every class have their own groups: water breathing,
+  water walking, slow fall, invisibility and detection, speed and swim
+  speed, Free Action, Limited Invulnerability, protection potions, cures
+  (Anti-Venom, Restorative Potion) and gadgets like the Parachute Cloak.
+  Utility potions share the potion cooldown; the rest stack.
+- Kits, stones, oils, elixirs and other boosts show their **Alternatives** on
+  their own page: the whole family with level, price and the one that is
+  best for you.
+- The item browser knows more about consumables: rogue poisons, armor
+  elixirs (Elixir of Defense), Well Fed food stats, which weapons a stone
+  fits, and neck, off-hand and finger enchants.
+- Enchanting formulas have their own page: reagents, where to learn it and
+  the description. Enchant icons under **Used in** open it too.
+- **Map pin.** Map buttons now put a pin on the world map at the nearest
+  spawn, as OneForAll does, besides Questie's spawn pins. The pin only shows
+  on its own zone's map; hover it for the name and coordinates, click it to
+  remove it. In combat the map isn't opened, but the place is still marked.
+- **Required for quests** and quest rewards say where you stand with each
+  quest: completed, ready to turn in, in quest log or not done. An open
+  item page updates when you accept, finish or turn in one of its quests.
+  Quests that are part of a chain say which step ("chain 2/4").
+- **Alt + Left-Click a quest** in the quest log, in Questie's tracker or a
+  quest link in chat to open its page: chain, what it needs first, what it
+  opens, objectives and where to hand it in.
+- **Your alts' quest items.** Every character now remembers what its quest
+  log asks for. The **Quests** tab lists, after your own, the tradable items
+  your other characters' quests need, under each character's name, so you
+  can buy, craft or mail them. A **Characters** panel beside the window
+  picks whose items show. Log in once on each character to add it.
+- **Vendor prices.** Items sold by vendors show what they cost next to the
+  **Sold by** title ("10c", "25c for 5"), and recipe items under **Learn
+  from** show their price before the vendor. Prices come from the client's
+  item data, before reputation discounts.
+- **Quest pages.** Click any quest row to open the quest: its chain with
+  every step and your status, the objective text, items to bring, mobs to
+  kill, who gives it and where to turn it in (with map buttons), the quests
+  it needs first, the quests it opens, and the other quests of its zone.
+  The **Quests** tab shows your quest log on the right; type in the search
+  box to find any quest by name. `/pedia quest <name or ID>` does the same.
+  Needs Questie.
+- The **Quests** tab also lists the quest items you can't trade (Gnoll Paw
+  and other loot), under their own **Not tradable** header below the
+  tradable ones. Search keeps the two groups apart.
+- The "(known)" mark on recipes asks the game's spellbook. Before, this
+  check never ran on Forever (it has no IsPlayerSpell).
+
 ## v0.7.0
 
 - **One minimap button for all Roni's addons.** Click it for a window with a
