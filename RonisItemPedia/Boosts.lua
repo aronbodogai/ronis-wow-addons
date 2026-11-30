@@ -629,6 +629,7 @@ local VIEWS = {
     { key = "utility", label = "Utility",            groups = { "util" } },
     { key = "bandage", label = "Bandages",           groups = { "bandage" } },
     { key = "other",   label = "Other",              groups = { "other" } },
+    { key = "bags",    label = "Bags",               custom = true }, -- Bags.lua
 }
 local VIEW_BY, VIEW_OF = {}, {}
 for _, v in ipairs(VIEWS) do
@@ -803,7 +804,16 @@ function UI:RenderBoosts()
     self.hdrSub:SetWidth(Bo.SUB_WIDTH)
     self.hdrSub:SetWordWrap(false)
     local y = 0
-    if view then
+    if view == "bags" then
+        self.hdrName:SetText("Bags for a " .. who)
+        self.hdrSub:SetText("Bigger bags, and the ones your class and professions use")
+        hdr.icon:SetTexture("Interface\\Icons\\INV_Misc_Bag_08")
+        if Bo.DrawBags then
+            local ok, res = pcall(Bo.DrawBags, Bo, self, ctx, y)
+            if ok and type(res) == "number" then y = res
+            elseif not ok then print("|cffff8c1aRoni's ItemPedia|r: could not draw the bags: " .. tostring(res)) end
+        end
+    elseif view then
         self.hdrName:SetText(VIEW_BY[view].label .. " for a " .. who)
         self.hdrSub:SetText("Best first, cheaper on the right")
         y = DrawView(self, ctx, view, y)
@@ -901,7 +911,12 @@ function Bo:ListRows(query)
                 end
             end
         end
-        if n > 0 then rows[#rows + 1] = { key = v.key, label = v.label, count = n, icon = icon } end
+        if v.custom then
+            local row = self.BagRow and self:BagRow(ctx)
+            if row then rows[#rows + 1] = row end
+        elseif n > 0 then
+            rows[#rows + 1] = { key = v.key, label = v.label, count = n, icon = icon }
+        end
     end
     return rows
 end
@@ -961,7 +976,7 @@ function Bo:DrawList(parent, width, curLink)
             SetRecordSlot(r.slot, row.icon)
         else
             r.slot.link, r.slot.tipLink, r.slot.extra = nil, nil, nil
-            r.slot.icon:SetTexture(PLAN_ICON)
+            r.slot.icon:SetTexture(row.iconTex or PLAN_ICON)
             if r.slot.count then r.slot.count:SetText("") end
         end
         r.text:SetText(row.label)

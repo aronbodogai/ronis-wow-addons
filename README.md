@@ -36,10 +36,10 @@ A Factoriopedia-style item window.
   name, DPS, armor, skill or the first stat; filters are saved.
   Enchanting formulas open their own page (reagents, where to learn it,
   description).
-- **Boosts** (`/pedia boosts`, Boosts.lua, BoostSet.lua): the left list
+- **Boosts** (`/pedia boosts`, Boosts.lua, BoostSet.lua, Bags.lua): the left list
   shows **Your plan** and a row per kind of boost (Weapon, Armor enchants,
-  Elixirs and flasks, Scrolls, Food, Potions, Utility, Bandages) with how many
-  families it has. The search box sets class, level and kind (`mage 40`,
+  Elixirs and flasks, Scrolls, Food, Potions, Utility, Bandages, Bags) with how many
+  families (Bags: upgrades) it has. The search box sets class, level and kind (`mage 40`,
   `oil`). **Spending** and **Spec** dropdowns sit in the page header.
   - **Your plan** (`boosts:`): **Your set** and **Camp** side by side. The set
     is one food, one weapon buff and the elixirs and scrolls that stack,
@@ -57,6 +57,15 @@ A Factoriopedia-style item window.
     enchant or armor kit per slot, flask, Well Fed, potions; elixirs and
     scrolls stack). Utility potions, elixirs and gadgets have their own
     sections. What your set uses is marked "in your set".
+  - **Bags** (`boosts:bags`): your four bag slots and the reagent bag slot,
+    then the bigger bags you can buy (cheapest of each size, with price per
+    extra slot, "biggest" and "best value"), then the special bags your class
+    and professions fill: soul bag (warlock), quiver or ammo pouch (hunter,
+    by what the ranged weapon fires), herb bag (Herbalism, Alchemy),
+    enchanting, mining (Mining, Blacksmithing, Engineering), leatherworking
+    (Leatherworking, Skinning) and the rest, and a reagent bag for anyone
+    with a profession. Each compares with the one you have. The auction
+    house scan prices these bags too.
   Item pages show the family as **Alternatives**.
 - **Scan boost prices** (AhScan.lua): a button on the auction house frame
   prices every boost item for your class and level (cheapest tenth of the

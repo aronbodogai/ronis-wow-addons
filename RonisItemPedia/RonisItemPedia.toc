@@ -20,5 +20,6 @@ UI.lua
 Browse.lua
 Boosts.lua
 BoostSet.lua
+Bags.lua
 AhScan.lua
 Alts.lua

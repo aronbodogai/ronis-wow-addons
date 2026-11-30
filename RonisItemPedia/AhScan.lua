@@ -249,7 +249,8 @@ function Scan:ShowButton()
             GameTooltip:SetOwner(b, "ANCHOR_TOP")
             GameTooltip:SetText("Roni's ItemPedia", 1, 0.82, 0)
             GameTooltip:AddLine("Looks up the price of every boost item for your class and level "
-                .. "(food, stones and oils, elixirs, scrolls, flasks, potions) for the Boosts tab.", 1, 1, 1, true)
+                .. "(food, stones and oils, elixirs, scrolls, flasks, potions) and the bigger bags "
+                .. "for your class and professions, for the Boosts tab.", 1, 1, 1, true)
             local at = DB().time
             if at then GameTooltip:AddLine("Last scan: " .. Scan:Age(at) .. " ago.", 0.7, 0.7, 0.7) end
             GameTooltip:Show()

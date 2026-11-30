@@ -401,7 +401,9 @@ function mock.NewSession(opts)
         GetItemSubClassInfo = function(c, s) return "Sub " .. c .. "/" .. s end,
     }
     env.C_Container = {
-        GetContainerNumSlots = function() return 0 end,
+        GetContainerNumSlots = function(bag) return S.bagSlots and S.bagSlots[bag] or 0 end,
+        -- bags 1-4 sit in inventory slots 31-34, the reagent bag in 35
+        ContainerIDToInventoryID = function(bag) return 30 + bag end,
         GetContainerItemLink = function() return nil end,
     }
     env.C_Spell = {

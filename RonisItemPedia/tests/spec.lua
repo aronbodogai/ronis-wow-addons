@@ -618,6 +618,50 @@ return function(T)
         T.ok(Bo.Effect(stats.members[1], stats):find("All Stats", 1, true), "effect says all stats")
     end)
 
+    T.test("boosts: the Bags page with your bags, bigger ones, class and profession bags", function()
+        local A = FakeAuctionator({ [4500] = 30000, [22250] = 8000 })
+        local S = T.Login({ class = "HUNTER", level = 34, globals = { Auctionator = A },
+            profs = { { line = 182, name = "Herbalism", rank = 150 } } })
+        -- two 10-slot sacks, an empty slot, a Light Quiver and a bow
+        S.equipped = { [31] = 804, [32] = 804, [34] = 2101, [18] = 2504 }
+        S.bagSlots = { [1] = 10, [2] = 10, [4] = 6 }
+        S.Slash("/pedia", "boosts")
+        S.Advance(1)
+        local rows = ListRows(S)
+        T.ok(rows["Bags"], "a Bags row in the list")
+        T.ok(tonumber(rows["Bags"].count._text) > 0, "with upgrades")
+        rows["Bags"]._scripts.OnClick(rows["Bags"])
+        S.Advance(1)
+        local UI = S.ns.UI
+        T.eq(UI.stack[UI.pos], "boosts:bags", "bags page")
+        T.eq(UI.hdrName._text, "Bags for a level 34 Hunter", "page title")
+        local own = FindSection(S, "Your bags")
+        T.ok(own and SectionText(own):find("empty", 1, true), "the empty bag slot")
+        local bigger = FindSection(S, "Bigger bags")
+        T.ok(bigger, "bigger bags")
+        local text = SectionText(bigger)
+        T.ok(text:find("Traveler's Backpack", 1, true) and text:find("3.0g", 1, true), "Traveler's Backpack with its price")
+        T.ok(text:find("+", 1, true), "how many slots more")
+        local quiver = FindSection(S, "Quiver")
+        T.ok(quiver and SectionText(quiver):find("Light Quiver", 1, true), "your quiver")
+        T.ok(not FindSection(S, "Ammo pouch"), "a bow fires arrows, no ammo pouch")
+        local herb = FindSection(S, "Herb bag")
+        T.ok(herb and SectionText(herb):find("Herb Pouch", 1, true), "a herb bag for a herbalist")
+        T.ok(FindSection(S, "Reagent bag"), "a reagent bag for anyone with a profession")
+        T.ok(not FindSection(S, "Soul bag"), "no soul bag for a hunter")
+        T.ok(not FindSection(S, "Enchanting bag"), "no enchanting bag without enchanting")
+        -- the auction house scan prices the bags too
+        local scan = {}
+        for _, id in ipairs(S.ns.Boosts:ScanItems()) do scan[id] = true end
+        T.ok(scan[4500] and scan[22250], "bags in the price scan")
+        T.ok(not scan[2101], "not the quiver you already have")
+        -- planning for another class: its class bag, not your professions
+        S.Type(UI.search, "warlock 60")
+        S.Advance(1)
+        T.ok(FindSection(S, "Soul bag"), "soul bag for a warlock")
+        T.ok(not FindSection(S, "Herb bag") and not FindSection(S, "Your bags"), "not your own bags or professions")
+    end)
+
     T.test("boosts: utility potions, elixirs and gadgets for every class", function()
         local S = T.Login({ class = "MAGE", level = 40 })
         local Bo = S.ns.Boosts

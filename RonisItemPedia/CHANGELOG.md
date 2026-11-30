@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **Bags** on the Boosts tab: your bags with their slots (and empty bag
+  slots), the bigger bags you could buy with their price and the price per
+  extra slot, and the bags your class and professions use: a soul bag for
+  warlocks, a quiver or ammo pouch for hunters (whichever your ranged
+  weapon fires), herb, enchanting, mining and leatherworking bags for the
+  professions that fill them, and a reagent bag if you have a profession.
+  **Scan boost prices** at the auction house now prices these bags too.
 - **The Boosts tab, redesigned.** It opens on **Your plan**: your set and
   the best camp features side by side, with what the set costs an hour and
   how old the prices are at the top. The list on the left now names its

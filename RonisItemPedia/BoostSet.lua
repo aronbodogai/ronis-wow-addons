@@ -243,6 +243,15 @@ function Bo:ScanItems()
             end
         end
     end
+    -- bigger bags and your class and profession bags (Bags.lua)
+    if self.BagScanItems then
+        for _, id in ipairs(self:BagScanItems()) do
+            if not seen[id] then
+                seen[id] = true
+                out[#out + 1] = id
+            end
+        end
+    end
     table.sort(out)
     return out
 end
