@@ -95,8 +95,19 @@ local function Layout(card)
         card.reason:Hide()
     end
     Put(card.title, 6)
+    if card.nag:GetText() and card.nag:GetText() ~= "" then
+        card.nag:Show()
+        Put(card.nag, 6)
+    else
+        card.nag:Hide()
+    end
     Put(card.action, 6)
-    Put(card.why, 8)
+    if card.why:GetText() and card.why:GetText() ~= "" then
+        card.why:Show()
+        Put(card.why, 8)
+    else
+        card.why:Hide()
+    end
     if card.expanded then
         card.more:Show()
         Put(card.more, 8)
@@ -104,6 +115,11 @@ local function Layout(card)
         card.more:Hide()
     end
     y = math.max(y, PAD + ICON + 8)
+    if card.dash and card.dash:IsShown() then
+        card.dash:ClearAllPoints()
+        card.dash:SetPoint("TOPLEFT", card, "TOPLEFT", PAD, -y)
+        y = y + card.dash:GetHeight() + 10
+    end
     local bx = PAD
     for _, b in ipairs(card.buttons) do
         b:ClearAllPoints()
@@ -114,7 +130,52 @@ local function Layout(card)
     Restack()
 end
 
+-- While the eye countdown runs, input means you are looking at the screen:
+-- each second with a key press, mouse click, cursor move or walking adds
+-- 2 seconds back, never past 20. The click on Start itself does not count.
+local EYE_ADD, CURSOR_MOVE = 2, 30
+local watcher, touched, cursorX, cursorY
+local keysOK -- keys are watched only if they still reach the game
+
+local function Touched() touched = true end
+
+local function WatchInput(on)
+    if not watcher then
+        watcher = CreateFrame("Frame", nil, UIParent)
+        watcher:SetScript("OnKeyDown", Touched)
+        watcher:SetScript("OnEvent", Touched)
+        keysOK = watcher.SetPropagateKeyboardInput
+            and pcall(watcher.SetPropagateKeyboardInput, watcher, true) or false
+        watcher:Hide()
+    end
+    touched = false
+    if on then
+        cursorX, cursorY = GetCursorPosition()
+        if keysOK then watcher:EnableKeyboard(true) end
+        -- pcall: an event this client does not know must not stop the countdown
+        pcall(watcher.RegisterEvent, watcher, "GLOBAL_MOUSE_DOWN")
+        pcall(watcher.RegisterEvent, watcher, "PLAYER_STARTED_MOVING")
+        watcher:Show()
+    else
+        pcall(watcher.UnregisterEvent, watcher, "GLOBAL_MOUSE_DOWN")
+        pcall(watcher.UnregisterEvent, watcher, "PLAYER_STARTED_MOVING")
+        watcher:EnableKeyboard(false)
+        watcher:Hide()
+    end
+end
+
+-- true once per second at most: was there any input since the last check?
+local function InputSinceLastSecond()
+    local x, y = GetCursorPosition()
+    local moved = math.abs(x - cursorX) + math.abs(y - cursorY) > CURSOR_MOVE
+    cursorX, cursorY = x, y
+    local any = touched or moved
+    touched = false
+    return any
+end
+
 local function Close(card)
+    if card.countdown then WatchInput(false) end
     card.countdown = nil
     card:Hide()
     for i, k in ipairs(order) do
@@ -132,9 +193,14 @@ end
 -- The eye card counts its 20 seconds down on the main button.
 local function CountDown(card, token)
     if card.countdown ~= token or not card:IsShown() then return end
+    if InputSinceLastSecond() then
+        card.remaining = math.min(EYE_SECONDS, card.remaining + EYE_ADD)
+        card.primary:SetText(("Look away... %d (+%d)"):format(card.remaining, EYE_ADD))
+        C_Timer.After(1, function() CountDown(card, token) end)
+        return
+    end
     card.remaining = card.remaining - 1
     if card.remaining <= 0 then
-        card.countdown = nil
         FinishEye(card)
         return
     end
@@ -149,6 +215,9 @@ local function Primary(card)
         card.remaining = EYE_SECONDS
         card.primary:SetText(("Look away... %d"):format(card.remaining))
         card.primary:Disable()
+        card.why:SetText("Touching the keyboard or mouse adds 2 seconds.")
+        Layout(card)
+        WatchInput(true)
         local token = card.countdown
         C_Timer.After(1, function() CountDown(card, token) end)
     else
@@ -188,6 +257,9 @@ local function Shell(kind)
     card.reason:SetTextColor(0.31, 0.82, 0.55)
     card.reason:SetText("")
     card.title = Text(card, "GameFontNormalLarge")
+    card.nag = Text(card, "GameFontHighlight")
+    card.nag:SetTextColor(1, 0.55, 0.2)
+    card.nag:SetText("")
     card.action = Text(card, "GameFontHighlight")
     card.why = Text(card, "GameFontDisableSmall")
     card.more = Text(card, "GameFontHighlightSmall")
@@ -223,6 +295,7 @@ local function Fill(card)
     local ctx = card.ctx
     card.reason:SetText(ns.WhyNow(card.kind, ctx) or "")
     card.title:SetText(T.Title(ns.db, ctx))
+    card.nag:SetText(ns.Nag(card.kind) or "")
     card.action:SetText(T.Action(ns.db, ctx))
     card.why:SetText(T.why)
     card.more:SetText(T.More(ns.db) .. "\n\n" .. ns.TEXT.timing)
@@ -336,8 +409,110 @@ end
 ---------------------------------------------------------------------------
 -- Bedtime: wind-down and bedtime cards (see Bedtime.lua)
 ---------------------------------------------------------------------------
+---------------------------------------------------------------------------
+-- Bedtime dashboard: today's play in four tiles, numbers counting up.
+---------------------------------------------------------------------------
+local TILE_GAP, TILE_H = 6, 64
+local TILES = {
+    { key = "played", label = "played today", color = { 1, 0.82, 0.2 } },
+    { key = "reps", label = "squats", color = { 0.31, 0.82, 0.55 } },
+    { key = "eye", label = "eye breaks", color = { 0.35, 0.7, 1 } },
+    { key = "skipped", label = "skipped", color = { 1, 0.45, 0.3 } },
+}
+
+local function PlayedText(sec)
+    local m = math.floor(sec / 60)
+    if m < 60 then return ("%dm"):format(m) end
+    return ("%dh %02dm"):format(math.floor(m / 60), m % 60)
+end
+
+local function TileValue(key, v)
+    if key == "played" then return PlayedText(v) end
+    return tostring(math.floor(v + 0.5))
+end
+
+local function BuildDash(card)
+    local width = WIDTH - PAD * 2
+    local tw = (width - TILE_GAP * (#TILES - 1)) / #TILES
+    local dash = CreateFrame("Frame", nil, card)
+    dash:SetSize(width, TILE_H + 18)
+    dash.tiles = {}
+    for i, def in ipairs(TILES) do
+        local t = CreateFrame("Frame", nil, dash, "BackdropTemplate")
+        t:SetSize(tw, TILE_H)
+        t:SetPoint("TOPLEFT", dash, "TOPLEFT", (i - 1) * (tw + TILE_GAP), 0)
+        t:SetBackdrop({
+            bgFile = "Interface\\Buttons\\WHITE8X8",
+            edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+            edgeSize = 12, insets = { left = 3, right = 3, top = 3, bottom = 3 },
+        })
+        local r, g, b = def.color[1], def.color[2], def.color[3]
+        t:SetBackdropColor(r * 0.18, g * 0.18, b * 0.18, 0.95)
+        t:SetBackdropBorderColor(r, g, b, 1)
+        t.value = t:CreateFontString(nil, "OVERLAY", "GameFontNormalHuge")
+        t.value:SetPoint("TOP", t, "TOP", 0, -10)
+        t.value:SetTextColor(r, g, b)
+        t.label = t:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        t.label:SetPoint("BOTTOM", t, "BOTTOM", 0, 9)
+        t.label:SetText(def.label)
+        t.key = def.key
+        dash.tiles[def.key] = t
+    end
+    dash.line = dash:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    dash.line:SetPoint("TOPLEFT", dash, "TOPLEFT", 2, -(TILE_H + 4))
+    dash.line:SetWidth(width)
+    dash.line:SetJustifyH("LEFT")
+    return dash
+end
+
+-- One short line under the tiles.
+local function DashLine(d)
+    local parts = {}
+    if d.squat > 0 then parts[#parts + 1] = ("%d squat set%s"):format(d.squat, d.squat == 1 and "" or "s") end
+    if d.dungeons > 0 then parts[#parts + 1] = ("%d dungeon%s"):format(d.dungeons, d.dungeons == 1 and "" or "s") end
+    if d.missed > 0 then parts[#parts + 1] = ("%d break%s missed inside"):format(d.missed, d.missed == 1 and "" or "s") end
+    local taken = d.eye + d.squat
+    local verdict
+    if taken == 0 then verdict = "No breaks today. Tomorrow's a new run."
+    elseif d.skipped == 0 then verdict = "No skips. Clean run."
+    elseif taken >= d.skipped * 2 then verdict = "Solid day."
+    else verdict = "More skips than you'd like." end
+    parts[#parts + 1] = verdict
+    return table.concat(parts, "  |cff888888/|r  ")
+end
+
+local COUNT_STEPS, COUNT_STEP = 12, 0.06
+
+-- Fill the tiles, counting each number up from 0.
+local function FillDash(card)
+    local dash = card.dash
+    local d = ns.DayStats()
+    dash.line:SetText(DashLine(d))
+    dash.token = {}
+    local token = dash.token
+    local function Step(n)
+        if dash.token ~= token or not card:IsShown() then return end
+        local f = n / COUNT_STEPS
+        for key, t in pairs(dash.tiles) do
+            t.value:SetText(TileValue(key, d[key] * f))
+        end
+        if n < COUNT_STEPS then C_Timer.After(COUNT_STEP, function() Step(n + 1) end) end
+    end
+    Step(0)
+    dash:Show()
+end
+ns.DashText = function()
+    local c = cards.bed
+    if not (c and c.dash) then return nil end
+    local out = {}
+    for key, t in pairs(c.dash.tiles) do out[key] = t.value:GetText() end
+    out.line = c.dash.line:GetText()
+    return out
+end
+
 local function BuildBed()
     local card = Shell("bed")
+    card.dash = BuildDash(card)
     card.ok = Button(card, "OK", 60, function()
         ns.BedtimeOK(card.variant)
         Close(card)
@@ -364,6 +539,7 @@ function ns.ShowBedtime(variant, minute)
     local T = ns.TEXT.bed[variant]
     card.variant = variant
     card.title:SetText(T.title:format(ns.TimeText(minute)))
+    card.nag:SetText(ns.Nag("bed") or "")
     card.action:SetText(T.action)
     card.why:SetText(T.why)
     card.more:SetText("")
@@ -372,6 +548,7 @@ function ns.ShowBedtime(variant, minute)
         card:Show()
         table.insert(order, 1, "bed")
     end
+    FillDash(card)
     Layout(card)
     Sound("TELL_MESSAGE", 3081)
     if FlashClientIcon then FlashClientIcon() end

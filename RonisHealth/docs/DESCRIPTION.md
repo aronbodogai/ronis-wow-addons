@@ -29,7 +29,8 @@ flights. Without it, flight times are estimated from the route's length.
   down, lie on your sleeping bag, sit at a campfire or sit down to eat, and a break that is nearly due (3/4 of
   its time) comes early. The card says why it showed up now.
 - **Busy questing?** A break that comes due mid-pull waits for a calm
-  moment, at most 5 minutes.
+  moment, at most 5 minutes. Or turn on **Only remind me in towns** and it
+  waits until you are in a town, an inn or on a flight.
 - **Squats that grow with you:** start at 8-10, and each week you keep up
   the range goes up a little (9-12, 10-13, ...). On a flight or a crafting
   queue the reps fit the time: a 3-minute flight gets two rounds, a
@@ -38,7 +39,13 @@ flights. Without it, flight times are estimated from the route's length.
   for easy stuff like a crafting queue while you brush your teeth. If you
   are in a dungeon it waits until you come out. From 23:00 a bedtime card
   every 10 minutes, with **Not tonight** to stop it.
+  Each bedtime card shows a dashboard of your day: time played, squats,
+  eye breaks and skips.
+- **Skip twice in a row** and the next card says so, with a short nudge.
+  Same for bedtime after two nights of **Not tonight**.
 - Snooze, skip, pause for an hour, and see how many breaks you took today.
+- One minimap button for all Roni's addons: the Health tab has every
+  option.
 
 Commands
 --------

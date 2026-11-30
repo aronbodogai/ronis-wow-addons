@@ -205,6 +205,12 @@ Mails reagents to the alt who can use them.
     75% / 100% / 150% / 200% (left-click up, right-click down), or use
     `/mailmats cod <percent>` / `/mailmats cod off`. Other items in the
     same mail are not charged.
+- **Mail history:** every item you send, or take from the mailbox, is
+  logged (who, what, how many, when). `/mailmats history` or **Mail
+  history** on the MailMats tab opens a dashboard of what went to (or came
+  from) other players: per item and per person, for the last day, 7 days,
+  30 days, 6 months, year and all time. Your own characters are left out
+  unless you tick **Include my alts**.
 - **Random subjects:** every draft gets a random subject for what it
   holds (12 per profession, skill, upgrades, class reagents and mixed
   mails), from `Data/Subjects.lua`.
@@ -272,7 +278,8 @@ its own clock until you answer it.
 - **Eye breaks (20-20-20)**, every 20 minutes (10–60): look at something
   at least 6 m (20 ft) away for 20 seconds, then a few slow, full blinks.
   **Start 20 s** counts the break down on the card and counts it as done.
-  Coming back from 5+ minutes AFK restarts the eye timer.
+  Going AFK (the game's flag, after 5 minutes without input) restarts the
+  eye timer and closes an open eye card; squat timers only pause.
 - **Squat breaks**, every 40 minutes (20–90): a level sets the move and reps
   (Gentle: 5 chair stands; Standard: 10 squats; Strong: 15 squats; Athletic:
   20 slow squats); the move (calf raises, supported mini-squats, chair

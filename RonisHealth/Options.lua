@@ -162,6 +162,9 @@ local function Build(page)
     Row(Check(win, "When I am busy, wait for a calm moment (up to 5 min)",
         function() return ns.db.smart.calm end,
         function(v) ns.db.smart.calm = v end), nil, 22, 2)
+    Row(Check(win, "Only remind me in towns, inns and on flights",
+        function() return ns.db.smart.townOnly end,
+        function(v) ns.db.smart.townOnly = v end), nil, 22, 2)
     Row(Check(win, "Add squats a little each week I keep up",
         function() return ns.db.smart.progress end,
         function(v) ns.db.smart.progress = v end), nil, 22, 4)

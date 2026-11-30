@@ -64,6 +64,42 @@ return function(T)
         eq(S.sounds[#S.sounds], 8960, "finish sound")
     end)
 
+    test("input during the eye countdown adds 2 seconds, never past 20", function()
+        local S = T.Login()
+        S.Advance(20 * MIN + 2)
+        local c = Card(S, "eye")
+        Click(c.primary)
+        contains({ c.why:GetText() }, "adds 2 seconds")
+        S.Advance(5)
+        eq(c.primary:GetText(), "Look away... 15")
+        S.Key("W")
+        S.Advance(1)
+        eq(c.primary:GetText(), "Look away... 17 (+2)", "key press")
+        S.Key("A"); S.Key("S"); S.Key("D")
+        S.Advance(1)
+        eq(c.primary:GetText(), "Look away... 19 (+2)", "once per second at most")
+        S.SetCursor(200, 0)
+        S.Advance(1)
+        eq(c.primary:GetText(), "Look away... 20 (+2)", "cursor move, capped at 20")
+        S.SetCursor(205, 3)
+        S.Advance(1)
+        eq(c.primary:GetText(), "Look away... 19", "a nudge of the mouse is not input")
+        S.Fire("GLOBAL_MOUSE_DOWN", "LeftButton")
+        S.Advance(1)
+        eq(c.primary:GetText(), "Look away... 20 (+2)", "mouse click")
+        S.Move()
+        S.Advance(1)
+        eq(c.primary:GetText(), "Look away... 20 (+2)", "walking")
+        S.Advance(20)
+        ok(not T.Shown(S, "eye"), "done after 20 quiet seconds")
+        eq(S.ns.db.stats.today.eye, 1)
+        -- the watcher stops with the card
+        local before = #S.frames
+        S.Key("W")
+        S.Fire("GLOBAL_MOUSE_DOWN", "LeftButton")
+        eq(#S.frames, before)
+    end)
+
     test("squat Done records the reps", function()
         local S = T.Login()
         S.ns.SetLevel("strong")
@@ -243,19 +279,34 @@ return function(T)
         ok(not T.Shown(S, "summary"), "no summary")
     end)
 
-    test("the clock stops while AFK and a long AFK counts as an eye break", function()
+    test("going AFK restarts the eye timer; squats only pause", function()
         local S = T.Login()
         S.Advance(15 * MIN)
         S.SetAFK(true)
+        S.Advance(2)
+        contains(S.ns.StatusLines(), "Eye breaks %(20%-20%-20%): in 20:00")
         S.Advance(60 * MIN)
         ok(not T.Shown(S, "eye") and not T.Shown(S, "squat"), "nothing while AFK")
         S.SetAFK(false)
         S.Advance(2)
-        -- eye was reset by the time away; squat kept its 25 minutes
+        -- eye starts over from 20 minutes; squat kept its 25 minutes
         S.Advance(20 * MIN - 10)
         ok(not T.Shown(S, "eye"), "eye restarted from 20 minutes")
         S.Advance(25 * MIN - 20 * MIN + 12)
         ok(T.Shown(S, "squat"), "squat after 40 minutes of play")
+    end)
+
+    test("an eye card left open when you go AFK goes away", function()
+        local S = T.Login()
+        S.Advance(20 * MIN + 2)
+        ok(T.Shown(S, "eye"))
+        S.SetAFK(true)
+        S.Advance(2)
+        ok(not T.Shown(S, "eye"), "gone")
+        eq(S.ns.Stats().today.eye or 0, 0, "not counted as done")
+        S.SetAFK(false)
+        S.Advance(20 * MIN - 10)
+        ok(not T.Shown(S, "eye"), "fresh 20 minutes")
     end)
 
     test("/health pause and resume", function()
@@ -691,6 +742,62 @@ return function(T)
         for _, t in ipairs(all) do ok(not t:find("[\128-\255]"), "ASCII: " .. t:sub(1, 40)) end
     end)
 
+    test("two skips in a row bring an orange line, Done clears it", function()
+        local S = T.Login()
+        local function InPool(kind, text)
+            for _, m in ipairs(S.ns.TEXT.nag[kind]) do
+                if text:sub(-#m) == m then return true end
+            end
+            return false
+        end
+        S.Advance(20 * MIN + 2)
+        ok(not Card(S, "eye").nag:IsShown(), "no line on the first card")
+        Click(Card(S, "eye").skip)
+        S.Advance(20 * MIN + 2)
+        ok(not Card(S, "eye").nag:IsShown(), "one skip: still nothing")
+        Click(Card(S, "eye").skip)
+        S.Advance(20 * MIN + 2)
+        local c = Card(S, "eye")
+        ok(c.nag:IsShown(), "two skips: line shown")
+        contains({ c.nag:GetText() }, "^Skipped 2 in a row%. ")
+        ok(InPool("eye", c.nag:GetText()), "a line from the eye list")
+        Click(c.skip)
+        S.Advance(20 * MIN + 2)
+        contains({ Card(S, "eye").nag:GetText() }, "^Skipped 3 in a row%. ")
+        Click(Card(S, "eye").snooze)
+        S.Advance(5 * MIN + 2)
+        contains({ Card(S, "eye").nag:GetText() }, "^Skipped 3 in a row", "snooze is not a skip")
+        S.ns.Done("eye")
+        S.ns.HideReminder("eye")
+        S.Advance(20 * MIN + 2)
+        ok(not Card(S, "eye").nag:IsShown(), "done: run over")
+        eq(S.ns.db.streak.squat, 0, "squats counted apart")
+        -- the run survives a relog
+        S.ns.db.streak.squat = 4
+        local S2 = T.Login(nil, T.Logout(S))
+        S2.Advance(40 * MIN + 2)
+        contains({ Card(S2, "squat").nag:GetText() }, "^Skipped 4 in a row%. ")
+        ok(InPool("squat", Card(S2, "squat").nag:GetText()), "a line from the squat list")
+    end)
+
+    test("escalation lines: a dozen each, short, never the same twice running", function()
+        local S = T.Login()
+        for _, kind in ipairs({ "eye", "squat", "bed" }) do
+            local pool = S.ns.TEXT.nag[kind]
+            eq(#pool, 12, kind .. " has a dozen")
+            for _, m in ipairs(pool) do ok(#m <= 50, "short: " .. m) end
+            S.ns.db.streak[kind] = 5
+            local last
+            for _ = 1, 40 do
+                local t = S.ns.Nag(kind)
+                ok(t ~= last, "no repeat")
+                last = t
+            end
+            S.ns.db.streak[kind] = 1
+            eq(S.ns.Nag(kind), nil, kind .. ": one is not a run")
+        end
+    end)
+
     test("/health test winds the clocks so the next flight brings both breaks", function()
         local S = T.Login()
         S.Slash("/health", "test")
@@ -780,6 +887,218 @@ return function(T)
         ok(not BedShown(S), "quiet after midnight")
         S.Advance(22 * 3600) -- next evening, 22:31
         ok(BedShown(S), "back the next evening")
+    end)
+
+    test("Not tonight two nights running: the third night's card pushes back", function()
+        local S = T.Login({ epoch = At(22, 59) }, BED_ON)
+        S.Advance(2 * MIN)
+        ok(not Bed(S).nag:IsShown(), "first night: plain")
+        Click(Bed(S).tonight)
+        S.Advance(23 * 3600 + 30 * MIN) -- next night, 23:01
+        ok(BedShown(S))
+        ok(not Bed(S).nag:IsShown(), "one night is not a run")
+        Click(Bed(S).tonight)
+        S.Advance(24 * 3600) -- third night
+        ok(BedShown(S))
+        contains({ Bed(S).nag:GetText() }, '^"Not tonight" 2 nights running%. ')
+        -- this night it was only OK'd: the run ends
+        Click(Bed(S).ok)
+        S.Advance(24 * 3600)
+        ok(BedShown(S))
+        ok(not Bed(S).nag:IsShown(), "a night not turned down ends the run")
+        eq(S.ns.db.streak.bed, 0)
+    end)
+
+    test("bedtime still comes while AFK; the status says the clocks are stopped", function()
+        local S = T.Login({ epoch = At(22, 25) }, BED_ON)
+        S.SetAFK(true)
+        S.Advance(6 * MIN)
+        ok(BedShown(S), "wind-down card while AFK")
+        contains(S.ns.StatusLines(), "You are AFK")
+    end)
+
+    test("a long dungeon across bedtime: summary right on the way out", function()
+        local S = T.Login({ epoch = At(21, 40) }, { RonisHealthDB = { bedtime = { enabled = true } } })
+        S.Advance(10 * MIN)
+        S.SetInstance("party", "The Drowned City")
+        for _ = 1, 25 do
+            S.SetCombat(true); S.Advance(2 * MIN)
+            S.SetCombat(false); S.Advance(3 * MIN)
+        end
+        S.SetAFK(true); S.Advance(10 * MIN); S.SetAFK(false)
+        S.SetInstance(nil)
+        S.Advance(2)
+        ok(T.Shown(S, "summary"), "summary on the way out")
+        contains({ T.Card(S, "summary").title:GetText() }, "Drowned City")
+        ok(BedShown(S), "bedtime card too")
+    end)
+
+    test("an error in one tick does not stop the clock; reported once", function()
+        local S = T.Login({ epoch = At(21, 0) })
+        local real = S.ns.WatchMoments
+        S.ns.WatchMoments = function() error("boom") end
+        S.Advance(20 * MIN + 2)
+        ok(T.Shown(S, "eye"), "eye break still came")
+        local said = 0
+        for _, l in ipairs(S.printLog) do if l:find("hit an error") then said = said + 1 end end
+        eq(said, 1, "said once")
+        eq(#S.errors, 1, "error window once")
+        contains({ S.ns.db.lastError }, "boom")
+        S.ns.WatchMoments = real
+        -- even the whole tick failing keeps the loop going
+        local tick = S.ns.Tick
+        S.ns.Tick = function() error("bang") end
+        S.Advance(5)
+        S.ns.Tick = tick
+        T.Card(S, "eye").skip:Click()
+        S.Advance(20 * MIN + 2)
+        ok(T.Shown(S, "eye"), "clock still running")
+        S.Slash("/health", "error")
+        contains(S.printLog, "boom")
+        contains(S.printLog, "Last error, %d+%-%d+%-%d+ %d+:%d+:")
+        S.Slash("/health", "error-clear")
+        S.Slash("/health", "error")
+        contains(S.printLog, "No error recorded")
+    end)
+
+    test("bedtime card shows today in a dashboard that counts up", function()
+        local S = T.Login({ epoch = At(20, 0) }, { RonisHealthDB = { bedtime = { enabled = true } } })
+        S.Advance(20 * MIN + 2)
+        T.Card(S, "eye").primary:Click()
+        S.Advance(21)                          -- eye break done
+        S.Advance(20 * MIN)                    -- squat card at 40 min
+        T.Card(S, "squat").primary:Click()     -- 8 reps
+        S.Advance(10 * MIN)
+        S.SetAFK(true); S.Advance(30 * MIN); S.SetAFK(false) -- not play time
+        S.SetInstance("party", "Deadmines"); S.Advance(15 * MIN); S.SetInstance(nil)
+        S.Advance(2)
+        S.ns.HideReminder("eye"); S.ns.Skip("eye")
+        if T.Shown(S, "summary") then T.Card(S, "summary").dismiss:Click() end
+        S.Advance(At(22, 30) - At(20, 0) - S.now + 2)
+        ok(BedShown(S), "wind-down card")
+        local d = S.ns.DashText()
+        local played = S.ns.DayStats().played
+        ok(played > 115 * MIN and played < 121 * MIN, "about 2 h played, AFK left out: " .. played)
+        contains({ d.played }, "^1h 5%dm$")
+        eq(d.reps, "8")
+        eq(d.eye, "1")
+        eq(d.skipped, "1")
+        contains({ d.line }, "1 squat set")
+        contains({ d.line }, "1 dungeon")
+        contains({ d.line }, "Solid day")
+        ok(Bed(S).dash:IsShown(), "tiles shown")
+        S.ns.ShowBedtime("bed", 23 * 60)
+        eq(S.ns.DashText().played, "0m", "counts up from zero")
+        S.Advance(1)
+        contains({ S.ns.DashText().played }, "^[12]h %d%dm$", "and lands on the total")
+    end)
+
+    test("a play day runs 06:00 to 06:00", function()
+        local S = T.Login({ epoch = At(23, 50) })
+        S.Advance(20 * MIN)                     -- 00:10
+        eq(S.ns.Stats().day, "2027-01-05", "after midnight: still the evening before")
+        ok(S.ns.DayStats().played > 19 * MIN)
+        S.Advance(6 * 3600)                     -- 06:10
+        local p = S.ns.DayStats().played
+        ok(p > 9 * MIN and p < 11 * MIN, "new day at 06:00: " .. p)
+    end)
+
+    test("secret buffs (combat, instances) are not read and cause no error", function()
+        local S = T.Login()
+        S.Advance(31 * MIN)
+        S.secretAuras = true
+        S.SetAuras({ "Cozy Fire" })
+        S.Advance(5)
+        ok(not T.Shown(S, "squat"), "campfire not seen while buffs are secret")
+        eq(S.ns.db.lastError, nil, "no error")
+        S.secretAuras = false
+        S.Advance(2)
+        ok(T.Shown(S, "squat"), "seen once they can be read")
+        -- the client says not secret but the read still fails
+        T.Card(S, "squat").skip:Click()
+        S.SetAuras({})
+        S.auraErrors = true
+        S.Advance(60)
+        eq(S.ns.db.lastError, nil, "a failing read is skipped too")
+    end)
+
+    test("hidden (secret) AFK, combat, taxi, resting and speed cause no error", function()
+        local S = T.Login()
+        S.secretFlags = true
+        S.Advance(20 * MIN + 2)
+        ok(T.Shown(S, "eye"), "clock ran; hidden AFK counts as not AFK")
+        S.PressSit()
+        S.TakeFlight("Stormwind", "Goldshire")
+        S.Advance(30)
+        eq(S.ns.db.lastError, nil, "no error")
+        S.secretFlags = false
+        S.Advance(2)
+        eq(S.ns.db.lastError, nil)
+    end)
+
+    test("with BugSack every error goes to it, chat says so once", function()
+        local S = T.Login()
+        S.loadedAddons["!BugGrabber"] = true
+        S.ns.WatchMoments = function() error("boom") end
+        S.Advance(5)
+        ok(#S.errors >= 4, "each one to BugSack: " .. #S.errors)
+        local said = 0
+        for _, l in ipairs(S.printLog) do if l:find("BugSack") then said = said + 1 end end
+        eq(said, 1, "chat once")
+    end)
+
+    test("only in towns: a due break waits out in the world, shows in town", function()
+        local S = T.Login()
+        S.ns.db.smart.townOnly = true
+        S.Move()                                -- out questing, not standing still
+        S.Advance(25 * MIN)
+        ok(not T.Shown(S, "eye"), "not out in the world, even after 5 min")
+        contains(S.ns.StatusLines(), "Eye breaks %(20%-20%-20%): due, waiting until you are in town or on a flight")
+        S.SetResting(true)                      -- walked into a city
+        S.Advance(2)
+        ok(T.Shown(S, "eye"), "shows in town")
+        contains({ T.Card(S, "eye").reason:GetText() }, "out in the world")
+    end)
+
+    test("only in towns: a flight counts as town", function()
+        local S = T.Login()
+        S.ns.db.smart.townOnly = true
+        S.Move()
+        S.Advance(41 * MIN)
+        ok(not T.Shown(S, "squat"))
+        S.TakeFlight("Stormwind", "Goldshire")
+        S.Advance(2)
+        ok(T.Shown(S, "squat"), "squat on the flight")
+    end)
+
+    test("only in towns is off by default and in the options", function()
+        local S = T.Login()
+        eq(S.ns.db.smart.townOnly, false)
+        S.ns.ToggleOptions()
+        local box
+        for _, f in ipairs(S.frames) do
+            if f._type == "CheckButton" and f.Text and tostring(f.Text:GetText()):find("Only remind me in towns") then box = f end
+        end
+        ok(box, "checkbox")
+        box:Click()
+        eq(S.ns.db.smart.townOnly, true)
+    end)
+
+    test("only in towns: bedtime cards wait for town too", function()
+        local S = T.Login({ epoch = At(22, 25) }, BED_ON)
+        S.ns.db.smart.townOnly = true
+        S.Advance(10 * MIN)
+        ok(not BedShown(S), "no wind-down out in the world")
+        S.SetResting(true)
+        S.Advance(2)
+        ok(BedShown(S), "wind-down in town")
+        Click(Bed(S).ok)
+        S.SetResting(false)
+        S.Advance(30 * MIN)                     -- 23:05
+        ok(not BedShown(S), "no bedtime card out in the world")
+        S.TakeFlight("Stormwind", "Goldshire")
+        S.Advance(2)
+        ok(BedShown(S), "bedtime card on the flight")
     end)
 
     test("bedtime waits for a fight to end", function()

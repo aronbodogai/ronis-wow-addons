@@ -14,6 +14,37 @@ function ns.Print(...)
     print(ns.TAG .. ":", ...)
 end
 
+-- The client hides some values ("secret") in combat and instances; testing
+-- or comparing one from an addon is an error. These read a value safely and
+-- treat a hidden one as unknown.
+local function Hidden(v)
+    return issecretvalue ~= nil and issecretvalue(v) or false
+end
+
+-- fn(...) as true/false; false when it fails or is hidden.
+function ns.Flag(fn, ...)
+    if not fn then return false end
+    local ok, v = pcall(fn, ...)
+    if not ok or Hidden(v) then return false end
+    return v and true or false
+end
+
+-- fn(...) as a number; fallback when it fails or is hidden.
+function ns.Number(fn, fallback, ...)
+    if not fn then return fallback end
+    local ok, v = pcall(fn, ...)
+    if not ok or Hidden(v) or type(v) ~= "number" then return fallback end
+    return v
+end
+
+-- IsInInstance(): inside, kind; false, nil when hidden.
+function ns.Instance()
+    if not IsInInstance then return false, nil end
+    local ok, inside, kind = pcall(IsInInstance)
+    if not ok or Hidden(inside) or Hidden(kind) then return false, nil end
+    return inside and true or false, kind
+end
+
 ns.KINDS = { "eye", "squat" }
 
 local DEFAULTS = {
@@ -26,12 +57,15 @@ local DEFAULTS = {
     smart = {
         moments = true,  -- flights, crafting, sitting, sleeping bags, eating: a nearly due break comes early
         calm = true,     -- a break due while you are busy waits for a calm moment (up to 5 min)
+        townOnly = false, -- out in the world a due break waits for a town, an inn or a flight
         progress = true, -- the squat range grows a little each week you keep up
     },
     -- bedtime: wind-down card (no new dungeon), then bedtime every 10 min
     bedtime = { enabled = true, windDown = 22 * 60 + 30, bed = 23 * 60 },
     -- weekly squat progression: step 0 = the reps you picked
     prog = { step = 0, done = 0, skipped = 0 },
+    -- skips in a row (eye, squat) and "Not tonight" nights in a row (bed)
+    streak = { eye = 0, squat = 0, bed = 0 },
 }
 ns.DEFAULTS = DEFAULTS
 
@@ -76,6 +110,7 @@ ns.Clamp = Clamp
 -- ns.waited[kind] seconds a due reminder has waited so far
 -- ns.snoozed[kind] true when the running countdown is a snooze
 ns.left, ns.due, ns.waited, ns.snoozed = {}, {}, {}, {}
+ns.townWait = {} -- breaks that waited for a town ("Only in towns")
 ns.pausedUntil = 0
 local afkSince -- GetTime() when the AFK flag went up
 
@@ -158,16 +193,19 @@ function ns.ResetProgress()
     StartWeek()
 end
 
+-- A play day runs from 06:00 to 06:00, so a late night still counts as the
+-- evening it started in.
 local function Today()
-    return date("%Y-%m-%d")
+    return date("%Y-%m-%d", time() - 6 * 3600)
 end
 
--- Stats: { day = "YYYY-MM-DD", today = { eye, squat, reps }, total = { ... } }
+-- Stats: { day = "YYYY-MM-DD", today = { eye, squat, reps, skipped, missed,
+-- played (seconds, not AFK), dungeons }, total = { ... } }
 local function Stats()
     local s = ns.db.stats
     if s.day ~= Today() then
         s.day = Today()
-        s.today = { eye = 0, squat = 0, reps = 0, skipped = 0 }
+        s.today = { eye = 0, squat = 0, reps = 0, skipped = 0, played = 0, dungeons = 0 }
     end
     return s
 end
@@ -187,6 +225,21 @@ function ns.RecordMissed(n)
     s.total.missed = (s.total.missed or 0) + n
 end
 
+-- Seconds played (logged in, not AFK).
+function ns.AddPlayed(dt)
+    local t = Stats().today
+    t.played = (t.played or 0) + dt
+end
+
+-- What the bedtime dashboard shows.
+function ns.DayStats()
+    local t = Stats().today
+    return {
+        played = t.played or 0, eye = t.eye or 0, squat = t.squat or 0, reps = t.reps or 0,
+        skipped = t.skipped or 0, missed = t.missed or 0, dungeons = t.dungeons or 0,
+    }
+end
+
 function ns.RecordSkip()
     local s = Stats()
     s.today.skipped = (s.today.skipped or 0) + 1
@@ -197,17 +250,27 @@ end
 -- When a reminder may show
 ---------------------------------------------------------------------------
 function ns.InCombat()
-    if InCombatLockdown and InCombatLockdown() then return true end
-    return UnitAffectingCombat and UnitAffectingCombat("player") and true or false
+    if ns.Flag(InCombatLockdown) then return true end
+    return ns.Flag(UnitAffectingCombat, "player")
 end
 
 function ns.InQuietInstance()
-    if not ns.db.quietInstances or not IsInInstance then return false end
-    local inside, kind = IsInInstance()
+    if not ns.db.quietInstances then return false end
+    local inside, kind = ns.Instance()
     return inside and (kind == "party" or kind == "raid") or false
 end
 
 -- Why a due reminder has to wait, or nil when it can show now.
+-- Town: the game's rested area (inns and cities, IsResting), or a flight.
+function ns.InTown()
+    return ns.Flag(IsResting) or ns.OnTaxi()
+end
+
+-- "Only in towns": a due break waits while you are out in the world.
+function ns.WaitingForTown()
+    return ns.db.smart.townOnly and not ns.InTown()
+end
+
 function ns.Blocker()
     if ns.InCombat() then return "combat" end
     if ns.InQuietInstance() then return "instance" end
@@ -237,6 +300,8 @@ end
 local function EndTrip()
     local trip = ns.trip
     ns.trip, ns.db.trip = nil, nil
+    local t = ns.Stats().today
+    t.dungeons = (t.dungeons or 0) + 1
     local any = false
     for _, kind in ipairs(ns.KINDS) do
         local n = trip.missed[kind] or 0
@@ -261,13 +326,42 @@ function ns.TripMissed(trip)
 end
 
 local function IsAFK()
-    return UnitIsAFK and UnitIsAFK("player") and true or false
+    return ns.Flag(UnitIsAFK, "player")
 end
 
 ---------------------------------------------------------------------------
 -- The clock: one tick per second while logged in
 ---------------------------------------------------------------------------
 local lastTick
+
+-- Run fn(...) so that an error cannot stop the clock. The first error of a
+-- session goes to the game's error window (or BugSack) and to chat.
+local reported
+local function Trace(e)
+    return tostring(e) .. (debugstack and ("\n" .. debugstack(2)) or "")
+end
+-- With BugSack (BugGrabber) loaded, every error goes to it: it keeps them,
+-- counts repeats and shows them without popping a window. Without it only
+-- the first error of a session goes to the game's error window.
+local function HasBugGrabber()
+    if not (C_AddOns and C_AddOns.IsAddOnLoaded) then return false end
+    local ok, loaded = pcall(C_AddOns.IsAddOnLoaded, "!BugGrabber")
+    return ok and loaded and true or false
+end
+
+function ns.Guard(fn, ...)
+    local ok, err = xpcall(fn, Trace, ...)
+    if ok then return true end
+    local bugs = HasBugGrabber()
+    if (bugs or not reported) and geterrorhandler then pcall(geterrorhandler(), err) end
+    if reported then return false end
+    reported = true
+    ns.db.lastError = tostring(err):sub(1, 2000)
+    ns.db.lastErrorAt = date("%Y-%m-%d %H:%M")
+    ns.Print(bugs and "hit an error; reminders keep running. It is in BugSack (/bugsack)."
+        or "hit an error; reminders keep running. Please report it with the text from /health error.")
+    return false
+end
 
 function ns.Paused()
     return ns.pausedUntil > GetTime()
@@ -282,13 +376,19 @@ local function TryShow(kind, dt)
         ns.due[kind] = true
         return
     end
+    if ns.WaitingForTown() then
+        ns.due[kind] = true
+        ns.townWait[kind] = true
+        return
+    end
     local busy = ns.db.smart.calm and ns.Busy()
     if busy and waited < ns.CALM_GRACE then
         ns.due[kind] = true
         ns.waited[kind] = waited
         return
     end
-    local ctx = { elapsed = ns.Elapsed(kind), snoozed = ns.snoozed[kind] }
+    local ctx = { elapsed = ns.Elapsed(kind), snoozed = ns.snoozed[kind], town = ns.townWait[kind] }
+    ns.townWait[kind] = nil
     if busy then
         ctx.forced = waited
     elseif waited >= 15 then
@@ -311,25 +411,31 @@ function ns.Tick()
         EndTrip()
     end
 
-    -- AFK: stop the clocks; coming back after a while counts as an eye break
+    -- bedtime goes by the time of day, so being AFK does not hold it back
+    if not ns.Paused() then ns.Guard(ns.WatchBedtime) end
+
+    -- AFK: stop the clocks. The game flags you AFK after 5 minutes without
+    -- input, so your eyes had their rest: the eye timer starts over (an open
+    -- eye card goes away). Squats only pause.
     if ns.db.pauseAFK then
         if IsAFK() then
-            afkSince = afkSince or now
+            if not afkSince then
+                afkSince = now
+                ns.HideReminder("eye")
+                ns.Reset("eye")
+            end
             return
-        elseif afkSince then
-            local away = now - afkSince
-            afkSince = nil
-            if away >= ns.AWAY_RESET and not ns.Showing("eye") then ns.Reset("eye") end
         end
+        afkSince = nil
     end
+    -- a long gap (loading screen, frozen client) is not play time
+    if dt < 5 then ns.AddPlayed(dt) end
     if ns.Paused() then return end
-
-    ns.WatchBedtime()
 
     if ns.pendingSummary and not ns.Blocker() then
         local trip = ns.pendingSummary
         ns.pendingSummary = nil
-        ns.ShowSummary(trip)
+        ns.Guard(ns.ShowSummary, trip)
     end
 
     for _, kind in ipairs(ns.KINDS) do
@@ -355,12 +461,14 @@ function ns.Tick()
     end
 
     -- flights, crafting, sitting, sleeping bags, food: a nearly due break comes early
-    if not ns.trip then ns.WatchMoments() end
+    if not ns.trip then ns.Guard(ns.WatchMoments) end
 end
 
+-- The next tick is booked first, so an error in this one cannot stop the
+-- clock until the next /reload.
 local function Loop()
-    ns.Tick()
     C_Timer.After(1, Loop)
+    ns.Guard(ns.Tick)
 end
 
 ---------------------------------------------------------------------------
@@ -375,6 +483,7 @@ function ns.Done(kind, reps)
     else
         ns.Record("eye")
     end
+    ns.db.streak[kind] = 0
     ns.Reset(kind)
 end
 
@@ -385,6 +494,7 @@ end
 
 function ns.Skip(kind)
     ns.RecordSkip()
+    ns.db.streak[kind] = (ns.db.streak[kind] or 0) + 1
     if kind == "squat" then
         ns.CheckProgress()
         ns.db.prog.skipped = (ns.db.prog.skipped or 0) + 1
@@ -545,6 +655,7 @@ local HELP = {
     "/health resume - end a pause",
     "/health status - time until each reminder",
     "/health stats - breaks taken today and in total",
+    "/health error - the last error Roni's Health hit, to report it",
     "/health test - wind the clocks to 3/4 to try natural pauses",
     "/health bed on | off - bedtime reminders (/health bed shows one)",
 }
@@ -553,6 +664,9 @@ function ns.StatusLines()
     local out = {}
     if ns.Paused() then
         out[#out + 1] = "Paused for " .. ns.Clock(ns.pausedUntil - GetTime()) .. " more."
+    end
+    if ns.db.pauseAFK and IsAFK() then
+        out[#out + 1] = "You are AFK: break clocks are stopped until you are back."
     end
     local b = ns.db.bedtime
     if b.enabled then
@@ -570,6 +684,8 @@ function ns.StatusLines()
                 name, ns.trip.name, ns.trip.missed[kind] or 0)
         elseif ns.due[kind] and ns.InCombat() then
             out[#out + 1] = name .. ": due, waiting until combat ends"
+        elseif ns.due[kind] and ns.WaitingForTown() then
+            out[#out + 1] = name .. ": due, waiting until you are in town or on a flight"
         elseif ns.due[kind] then
             out[#out + 1] = ("%s: due, waiting for a calm moment (at most %s more)"):format(
                 name, ns.Clock(ns.CALM_GRACE - (ns.waited[kind] or 0)))
@@ -636,6 +752,16 @@ local function Slash(msg)
             .. "lie on your sleeping bag or eat to see them come early. /health status shows the clocks.")
     elseif cmd == "stats" then
         for _, l in ipairs(ns.StatsLines()) do ns.Print(l) end
+    elseif cmd == "error" then
+        if ns.db.lastError then
+            ns.Print(("Last error, %s:"):format(ns.db.lastErrorAt or "before v0.5.1"))
+            for l in ns.db.lastError:gmatch("[^\n]+") do ns.Print(l) end
+        else
+            ns.Print("No error recorded.")
+        end
+    elseif cmd == "error-clear" then
+        ns.db.lastError, ns.db.lastErrorAt = nil, nil
+        ns.Print("Error cleared.")
     else
         for _, l in ipairs(HELP) do ns.Print(l) end
     end

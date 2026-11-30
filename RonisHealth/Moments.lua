@@ -70,8 +70,9 @@ local flight         -- { start, fast } while flying
 local wasOnTaxi = false
 
 local function OnTaxi()
-    return UnitOnTaxi and UnitOnTaxi("player") and true or false
+    return ns.Flag(UnitOnTaxi, "player")
 end
+ns.OnTaxi = OnTaxi
 
 -- slot -> node info ({ nodeID, name, position, slotIndex }) on the open taxi map
 local function TaxiNodes()
@@ -156,7 +157,7 @@ local function WatchFlight()
     local rising = onTaxi and not wasOnTaxi
     wasOnTaxi = onTaxi
     if flight then
-        local speed = GetUnitSpeed and GetUnitSpeed("player") or 0
+        local speed = ns.Number(GetUnitSpeed, 0, "player")
         if speed >= ns.TAXI_FAST then flight.fast = true end
         if not onTaxi or (flight.fast and speed < ns.TAXI_FAST) then Land() end
     end
@@ -183,10 +184,18 @@ if hooksecurefunc and C_TradeSkillUI and C_TradeSkillUI.CraftRecipe then
     end)
 end
 
+-- The client hides some values ("secret") in combat and instances; reading
+-- or comparing them from an addon is an error.
+local function Secret(v)
+    return issecretvalue ~= nil and v ~= nil and issecretvalue(v) or false
+end
+ns.Secret = Secret
+
 -- seconds the batch will take, from the cast that just started
 function ns.CraftBatchTime(count)
     if not UnitCastingInfo then return nil end
-    local _, _, _, startMS, endMS = UnitCastingInfo("player")
+    local ok, _, _, _, startMS, endMS = pcall(UnitCastingInfo, "player")
+    if not ok or Secret(startMS) or Secret(endMS) then return nil end
     if not (startMS and endMS) or endMS <= startMS then return nil end
     local cast = (endMS - startMS) / 1000
     return math.floor(count * cast + (count - 1) * ns.CRAFT_GAP + 0.5)
@@ -247,8 +256,8 @@ end
 if hooksecurefunc and SitStandOrDescendStart then
     hooksecurefunc("SitStandOrDescendStart", function()
         -- the same key descends while swimming or flying
-        if (IsMounted and IsMounted()) or (IsFlying and IsFlying()) or (IsSwimming and IsSwimming())
-            or (IsFalling and IsFalling()) or OnTaxi() then
+        if ns.Flag(IsMounted) or ns.Flag(IsFlying) or ns.Flag(IsSwimming)
+            or ns.Flag(IsFalling) or OnTaxi() then
             return
         end
         if sitting then StandUp() else SatDown("sit") end
@@ -256,15 +265,15 @@ if hooksecurefunc and SitStandOrDescendStart then
 end
 
 local function Still()
-    return not (GetUnitSpeed and GetUnitSpeed("player") > 0)
+    return ns.Number(GetUnitSpeed, 0, "player") <= 0
 end
 
 local function RestingChanged()
-    if not (IsResting and IsResting()) or GetTime() < ignoreRestUntil or OnTaxi() then return end
+    if not ns.Flag(IsResting) or GetTime() < ignoreRestUntil or OnTaxi() then return end
     -- walking into an inn or a city also starts resting: only count it
     -- when you are standing still on the spot a second later
     C_Timer.After(1, function()
-        if IsResting() and Still() and not OnTaxi() then SatDown("rest") end
+        if ns.Flag(IsResting) and Still() and not OnTaxi() then SatDown("rest") end
     end)
 end
 
@@ -283,13 +292,27 @@ local function AuraMoment(name)
 end
 ns.AuraMoment = AuraMoment
 
+-- Buffs are secret in combat and (on this client) often in instances:
+-- then nothing is read and what we knew stays as it was.
+local function AurasHidden()
+    if ns.InCombat() then return true end
+    if C_Secrets and C_Secrets.ShouldAurasBeSecret then
+        local ok, secret = pcall(C_Secrets.ShouldAurasBeSecret)
+        if not ok or secret then return true end
+    end
+    return false
+end
+
 local function ScanAuras()
+    if not (C_UnitAuras and C_UnitAuras.GetAuraDataByIndex) or AurasHidden() then return {} end
     local now = {}
-    if C_UnitAuras and C_UnitAuras.GetAuraDataByIndex then
-        for i = 1, 80 do
-            local a = C_UnitAuras.GetAuraDataByIndex("player", i, "HELPFUL")
-            if not a then break end
-            local m = AuraMoment(a.name)
+    for i = 1, 80 do
+        local ok, a = pcall(C_UnitAuras.GetAuraDataByIndex, "player", i, "HELPFUL")
+        if not ok then return {} end -- hidden after all: try again next second
+        if not a then break end
+        local name = a.name
+        if not Secret(name) then
+            local m = AuraMoment(name)
             if m then now[m] = true end
         end
     end
