@@ -558,6 +558,11 @@ function ns.FindQuests(text, limit)
     return out
 end
 
+-- Does Questie know a vendor that sells the item?
+function ns.HasVendor(itemID)
+    return #List(Get("ItemDB", itemID, "vendors")) > 0
+end
+
 function ns.QuestName(q)
     return Get("QuestDB", q, "name")
 end

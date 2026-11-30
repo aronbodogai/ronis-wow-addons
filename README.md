@@ -13,7 +13,7 @@ A Factoriopedia-style item window.
   Action bar buttons are skipped because Alt-click there is self-cast.
 - **Alt + Left-Click** a quest (quest log, Questie tracker, chat link) to open
   its quest page with the chain and prerequisites.
-- Left: search box (finds any item by name or ID) plus **Bags / Quests / Recent / Browse / Boosts** item grids.
+- Left: search box (finds any item by name or ID) plus **Bags / Quests / Recent / Browse** item grids and the **Boosts** pages.
   **Quests** lists what the quests in your log ask for (needs QuestieDB):
   tradable items first, then the quest items only you can get, each under
   its own header, then the tradable items your other characters' quests need
@@ -36,17 +36,32 @@ A Factoriopedia-style item window.
   name, DPS, armor, skill or the first stat; filters are saved.
   Enchanting formulas open their own page (reagents, where to learn it,
   description).
-- **Boosts** (`/pedia boosts`, Boosts.lua): consumables and enchants grouped
-  into families (Armor Kit, Sharpening Stone, Wizard Oil, "Wrist - Stamina",
-  Agility elixirs, Healing potions...). For the class and level (yours, or
-  typed in the search box: `mage 40`) each family shows its best usable
-  member, the weaker ones and the next one, with auction prices (formulas:
-  reagent cost), grouped by what you pick one of (weapon enchant, stone/oil/
-  poison, one enchant or armor kit per slot, flask, Well Fed, potions; elixirs
-  and scrolls stack). Utility potions, elixirs and gadgets (water breathing,
-  water walking, slow fall, invisibility, speed, Free Action, protection
-  potions, cures) have their own groups. A panel beside the window filters by
-  slot. Item pages show the family as **Alternatives**.
+- **Boosts** (`/pedia boosts`, Boosts.lua, BoostSet.lua): the left list
+  shows **Your plan** and a row per kind of boost (Weapon, Armor enchants,
+  Elixirs and flasks, Scrolls, Food, Potions, Utility, Bandages) with how many
+  families it has. The search box sets class, level and kind (`mage 40`,
+  `oil`). **Spending** and **Spec** dropdowns sit in the page header.
+  - **Your plan** (`boosts:`): **Your set** and **Camp** side by side. The set
+    is one food, one weapon buff and the elixirs and scrolls that stack,
+    scored for your spec (our own stat weights) at a spending level (Budget,
+    Best value, Max, Luxury), with cost per hour (hover for price, duration
+    and points); its total and the price age are in the header. Camp ranks
+    the camp features (crafted by professions, one class buff copy each for
+    an hour) for your spec, three for a Basic Campfire. A set elixir or
+    scroll that a camp buff replaces says "skip at camp".
+  - **A kind** (`boosts:weapon`, `boosts:armor`...): consumables and enchants
+    in families (Armor Kit, Sharpening Stone, Wizard Oil, "Wrist - Stamina",
+    Agility elixirs...), each with its best usable member, the weaker ones
+    and the next one, with auction prices (formulas: reagent cost), in
+    sections by what you pick one of (weapon enchant, stone/oil/poison, one
+    enchant or armor kit per slot, flask, Well Fed, potions; elixirs and
+    scrolls stack). Utility potions, elixirs and gadgets have their own
+    sections. What your set uses is marked "in your set".
+  Item pages show the family as **Alternatives**.
+- **Scan boost prices** (AhScan.lua): a button on the auction house frame
+  prices every boost item for your class and level (cheapest tenth of the
+  listed quantity), saved in `RonisItemPediaDB.ahScan` and used before
+  Auctionator and TSM.
 - Right: header, then sections:
   - **Created by**: every recipe that makes the item (reagents -> product), with
     skill levels and where to learn it (recipe item and its vendor, or the nearest trainers)

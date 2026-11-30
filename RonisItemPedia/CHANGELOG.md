@@ -2,6 +2,37 @@
 
 ## Unreleased
 
+- **The Boosts tab, redesigned.** It opens on **Your plan**: your set and
+  the best camp features side by side, with what the set costs an hour and
+  how old the prices are at the top. The list on the left now names its
+  pages: Your plan, then Weapon, Armor enchants, Elixirs and flasks,
+  Scrolls, Food, Potions, Utility and Bandages, each with how many kinds of
+  boost it has. Spending level and spec are dropdowns in the page header.
+  The Boost Filters panel is gone: the Armor enchants page has a section per
+  slot. Boosts in your set are marked "in your set" on their page, and back
+  and forward move between the Boosts pages.
+- **Your set** on the Boosts page: one food, one weapon stone or oil, and
+  the elixirs and scrolls that stack (never two on the same stat), picked for
+  your spec at a spending level: **Budget** (nearly free), **Best value**
+  (upgrades worth their price at your level), **Max** (strongest on sale)
+  or **Luxury** (adds health, armor and regeneration, and a flask from 50).
+  Each item shows its price, cost per hour and duration; the set shows its
+  total per hour. Pick the spending level and spec in the page header.
+  Buff durations now come from the client data.
+- **Camp** on the Boosts page: the camp features best for your spec
+  (Lodestone, Sharpening Wheel, First Aid Kit, Faction Banner, Incense
+  Candle, Camp Chair, Fish Bowl, Mana Well, Enchanted Lute), what each gives
+  at your level, which profession crafts it and what it costs. A Basic
+  Campfire holds three. Elixirs and scrolls in your set that a camp buff
+  replaces are marked. Buff amounts come from the client data at level 60
+  and are scaled down by level as an estimate.
+- **Scan boost prices**: a button on the auction house frame looks up every
+  boost item for your class and level (food, stones and oils, elixirs,
+  scrolls, flasks, potions) and saves the price of the cheapest tenth of
+  each listing with the time. Boosts and the item browser use these before
+  Auctionator and TSM. An addon can only read the auction house while it is
+  open, so the scan is as fresh as your last visit.
+
 - **Item browser.** The new **Browse** tab (or `/pedia browse`) lists every
   item in the game and every enchanting formula, with a filter panel beside
   the window. Pick a category, type and slot (Weapons / Two-Handed Axes,
@@ -40,10 +71,7 @@
   water walking, slow fall, invisibility and detection, speed and swim
   speed, Free Action, Limited Invulnerability, protection potions, cures
   (Anti-Venom, Restorative Potion) and gadgets like the Parachute Cloak.
-  Utility potions share the potion cooldown; the rest stack. The
-  **Boost Filters** panel
-  beside the window narrows it to the slots you check (Wrist, Chest,
-  Weapon...).
+  Utility potions share the potion cooldown; the rest stack.
 - Kits, stones, oils, elixirs and other boosts show their **Alternatives** on
   their own page: the whole family with level, price and the one that is
   best for you.

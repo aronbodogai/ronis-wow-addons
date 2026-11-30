@@ -415,6 +415,23 @@ function mock.NewSession(opts)
         IsQuestFlaggedCompleted = function() return false end,
     }
     env.C_Map = { GetBestMapForUnit = function() return nil end }
+    env.GetInventoryItemID = function(_, slot) return S.equipped and S.equipped[slot] end
+    -- a fake auction house: S.ah = { [itemID] = { { unitPrice, quantity }, ... } }
+    env.C_AuctionHouse = {
+        MakeItemKey = function(id) return { itemID = id } end,
+        IsThrottledMessageSystemReady = function() return true end,
+        SendSearchQuery = function(key)
+            S.ahQueries = (S.ahQueries or 0) + 1
+            env.C_Timer.After(0.05, function() S.Fire("COMMODITY_SEARCH_RESULTS_UPDATED", key.itemID) end)
+        end,
+        GetNumCommoditySearchResults = function(id) return #((S.ah or {})[id] or {}) end,
+        GetCommoditySearchResultInfo = function(id, i)
+            local r = ((S.ah or {})[id] or {})[i]
+            return r and { unitPrice = r[1], quantity = r[2] } or nil
+        end,
+        GetNumItemSearchResults = function() return 0 end,
+        GetItemSearchResultInfo = function() return nil end,
+    }
 
     -------------------------------------------------------------------------
     -- Loading

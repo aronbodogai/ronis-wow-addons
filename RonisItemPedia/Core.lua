@@ -44,7 +44,7 @@ function ns.Normalize(ref)
     if type(ref) == "number" then return "item:" .. ref end
     if type(ref) ~= "string" then return nil end
     if ref:find("|Hitem:") or ref:find("^item:") or ref:find("^spell:%d+$") or ref:find("^quest:%d+$")
-        or ref == "boosts:" or ref == "quests:" then return ref end
+        or ref:find("^boosts:%a*$") or ref == "quests:" then return ref end
     local n = tonumber(ref)
     if n then return "item:" .. n end
     local _, link = ns.GetItemInfo(ref) -- by name; only works for cached items
@@ -52,9 +52,12 @@ function ns.Normalize(ref)
 end
 
 -- What the window shows: an item ID, "s<spellID>" for a profession spell
--- page ("spell:123", enchanting formulas) or "boosts" for the Boosts page.
+-- page ("spell:123", enchanting formulas), "boosts" for the Boosts plan or
+-- "boosts-<view>" for one kind of boost ("boosts:weapon").
 function ns.LinkKey(link)
     if link == "boosts:" then return "boosts" end
+    local view = type(link) == "string" and link:match("^boosts:(%a+)$")
+    if view then return "boosts-" .. view end
     if link == "quests:" then return "quests" end
     local spell = type(link) == "string" and link:match("^spell:(%d+)")
     if spell then return "s" .. spell end

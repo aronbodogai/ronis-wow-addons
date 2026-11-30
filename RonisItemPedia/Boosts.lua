@@ -508,51 +508,23 @@ local function MatchesText(fam, text)
     return false
 end
 
--- { fam, best, alts, nextUp } for every family that suits the class.
 ---------------------------------------------------------------------------
--- Slot filter (the panel beside the window on the Boosts tab), saved in
--- RonisItemPediaDB.boosts.slots: { [slot mask bit] = true, none = true }
+-- Saved state: RonisItemPediaDB.boosts = { tier = "value", spec = { [class] = i } }
 ---------------------------------------------------------------------------
 local function State()
     local db = ns.db
     db.boosts = type(db.boosts) == "table" and db.boosts or {}
     local st = db.boosts
-    st.slots = type(st.slots) == "table" and st.slots or {}
+    st.slots = nil -- the old slot filter panel
     return st
 end
 Bo.State = State
 
--- The slots a family goes on; nil for consumables (elixirs, food...).
--- Oils and poisons that name no weapon type go on any weapon.
-local function FamilySlots(fam)
-    if fam.kind ~= "enh" and fam.kind ~= "formula" then return nil end
-    return fam.slots == 0 and (512 + 1024) or fam.slots
-end
-
--- nil when nothing is checked (no filter)
-local function SlotSelection()
-    local sel = State().slots
-    if next(sel) == nil then return nil end
-    return sel
-end
-
-local function MatchesSlots(fam, sel)
-    if not sel then return true end
-    local mask = FamilySlots(fam)
-    if not mask then return sel.none == true end
-    for bit in pairs(sel) do
-        if bit ~= "none" and Has(mask, bit) then return true end
-    end
-    return false
-end
-Bo.MatchesSlots = MatchesSlots
-
--- allSlots: ignore the slot filter (the panel counts every slot)
-function Bo:Picks(ctx, allSlots)
+-- { fam, best, alts, nextUp } for every family that suits the class.
+function Bo:Picks(ctx)
     local out = {}
-    local sel = not allSlots and SlotSelection() or nil
     for _, fam in ipairs(self:Families()) do
-        if Relevant(fam, ctx.class) and MatchesText(fam, ctx.text) and MatchesSlots(fam, sel) then
+        if Relevant(fam, ctx.class) and MatchesText(fam, ctx.text) then
             local best, alts, nextUp = self:Pick(fam, ctx)
             if best then out[#out + 1] = { fam = fam, best = best, alts = alts, nextUp = nextUp } end
         end
@@ -620,18 +592,13 @@ local function ExGroups(fam)
 end
 Bo.ExGroups = ExGroups
 
--- { { ex = group, rows = picks }, ... } in group order. With a slot filter,
--- a kit only shows under the checked slots.
+-- { { ex = group, rows = picks }, ... } in group order
 function Bo:Grouped(picks)
-    local sel = SlotSelection()
     local by = {}
     for _, pk in ipairs(picks) do
         for _, key in ipairs(ExGroups(pk.fam)) do
-            local ex = EX_BY[key]
-            if not (sel and ex.bit and not sel[ex.bit]) then
-                by[key] = by[key] or {}
-                by[key][#by[key] + 1] = pk
-            end
+            by[key] = by[key] or {}
+            by[key][#by[key] + 1] = pk
         end
     end
     local out = {}
@@ -648,25 +615,44 @@ function Bo:Grouped(picks)
     return out
 end
 
--- Left list of the Boosts tab: the best pick of each family, under a
--- header per group. Returns links, tooltip lines and { [index] = header }.
-function Bo:Links(query)
-    self.query = query or ""
-    local ctx = self:Context(self.query)
-    local links, extra, heads = {}, {}, {}
-    self:UpdateCounts(self:Picks(ctx, true))
-    for _, g in ipairs(self:Grouped(self:Picks(ctx))) do
-        heads[#links + 1] = g.ex.label .. (g.ex.short ~= "" and ("  |cff8c8c8c" .. g.ex.short .. "|r") or "")
-        for _, pk in ipairs(g.rows) do
-            local link = Link(pk.best)
-            links[#links + 1] = link
-            local t = pk.fam.label .. ": best at level " .. ctx.level
-            if #pk.alts > 0 then t = t .. ", " .. #pk.alts .. " weaker and cheaper" end
-            if pk.nextUp then t = t .. ". Next: " .. B:Name(pk.nextUp) .. " at level " .. UnlockLevel(pk.nextUp) end
-            extra[link] = t .. "."
-        end
+---------------------------------------------------------------------------
+-- Views: the Boosts tab opens on the plan ("boosts:", BoostSet.lua) and
+-- has a page per kind of boost ("boosts:weapon"), picked in the left list.
+---------------------------------------------------------------------------
+local VIEWS = {
+    { key = "weapon",  label = "Weapon",             groups = { "wperm", "wtemp", "ranged" } },
+    { key = "armor",   label = "Armor enchants" },   -- every slot group
+    { key = "elixir",  label = "Elixirs and flasks", groups = { "flask", "elixir" } },
+    { key = "scroll",  label = "Scrolls",            groups = { "scroll" } },
+    { key = "food",    label = "Food",               groups = { "food", "eat" } },
+    { key = "potion",  label = "Potions",            groups = { "potion", "upotion" } },
+    { key = "utility", label = "Utility",            groups = { "util" } },
+    { key = "bandage", label = "Bandages",           groups = { "bandage" } },
+    { key = "other",   label = "Other",              groups = { "other" } },
+}
+local VIEW_BY, VIEW_OF = {}, {}
+for _, v in ipairs(VIEWS) do
+    VIEW_BY[v.key] = v
+    for _, g in ipairs(v.groups or {}) do VIEW_OF[g] = v.key end
+end
+for _, e in ipairs(EX) do
+    if e.bit then VIEW_OF[e.key] = "armor" end
+end
+Bo.VIEWS, Bo.VIEW_BY = VIEWS, VIEW_BY
+
+-- the view of a page link: nil for the plan, "weapon"... for the others
+function Bo.ViewOf(link)
+    local v = type(link) == "string" and link:match("^boosts:(%a+)$")
+    return v and VIEW_BY[v] and v or nil
+end
+
+-- the groups of one view
+function Bo:ViewGroups(picks, view)
+    local out = {}
+    for _, g in ipairs(self:Grouped(picks)) do
+        if VIEW_OF[g.ex.key] == view then out[#out + 1] = g end
     end
-    return links, extra, heads
+    return out
 end
 
 ---------------------------------------------------------------------------
@@ -734,75 +720,103 @@ end
 local ALT_SLOT = 30
 local MAX_ALTS = 3
 
--- The Boosts page: one row per family, grouped.
-function UI:RenderBoosts()
-    local query = (ns.db.tab == "Boosts" and self.search and self.search:GetText()) or Bo.query or ""
-    local ctx = Bo:Context(query)
+-- One kind of boost ("boosts:weapon"): a section per group, a row per
+-- family with the best one, the weaker ones and the next one.
+local function DrawView(ui, ctx, view, y)
     local picks = Bo:Picks(ctx)
-    local hdr = self.hdrSlot
-    hdr.link, hdr.tipLink, hdr.label, hdr.extra = nil, nil, nil, nil
-    hdr.icon:SetTexture("Interface\\Icons\\INV_Potion_93")
-    hdr.count:SetText("")
-    hdr:Show()
-    self.hdrName:SetText("Boosts for a level " .. ctx.level .. " " .. ClassLabel(ctx.class))
-    self.hdrName:SetTextColor(1, 0.82, 0)
-    local slots = Bo:SlotText()
-    self.hdrSub:SetText((slots and ("Only: " .. slots .. ".  ") or "")
-        .. "Pick one per group, unless it says they stack. Best you can use, cheaper ones beside it."
-        .. (ctx.own and "" or "  (not your character: professions and reputation are not checked)"))
-
-    local CW, TOP = UI.CW, UI.SECTION_TOP
-    local y = 0
-    for _, g in ipairs(Bo:Grouped(picks)) do
-        local rows = g.rows
-        do
-            local s = self:AcquireSection(g.ex.label .. " (" .. #rows .. ")"
-                .. (g.ex.long ~= "" and ("  |cff8c8c8c" .. g.ex.long .. "|r") or ""), y)
-            local cy = TOP
-            for _, pk in ipairs(rows) do
-                local fam, best = pk.fam, pk.best
-                local b = s:Slot(34)
-                b:SetPoint("TOPLEFT", 10, -cy)
-                SetRecordSlot(b, best, fam.label)
-                -- the weaker ones and the next one, from the right edge
-                local right = {}
-                for i = 1, math.min(MAX_ALTS, #pk.alts) do right[#right + 1] = { r = pk.alts[i] } end
-                if pk.nextUp then right[#right + 1] = { r = pk.nextUp, next = true } end
-                local x = CW - 10 - #right * (ALT_SLOT + 6) + 6
-                local textW = x - 52 - 12
-                for _, e in ipairs(right) do
-                    local a = s:Slot(ALT_SLOT)
-                    a:SetPoint("TOPLEFT", x, -cy)
-                    SetRecordSlot(a, e.r, e.next and ("Next: at level " .. UnlockLevel(e.r)) or ("Weaker: " .. fam.label))
-                    local lbl = s:Text("GameFontHighlightSmall")
-                    lbl:SetPoint("TOP", a, "BOTTOM", 0, -1)
-                    lbl:SetText(e.next and ("|cffff8040Lv " .. UnlockLevel(e.r) .. "|r") or CostText(e.r))
-                    x = x + ALT_SLOT + 6
-                end
-                local title = s:Text("GameFontNormalSmall")
-                title:SetPoint("TOPLEFT", 52, -cy - 1)
-                title:SetWidth(textW)
-                title:SetWordWrap(false)
-                title:SetText(fam.label .. ((#pk.alts > 0 or pk.nextUp) and "" or "  |cff8c8c8c(only one)|r"))
-                local line = s:Text("GameFontHighlightSmall")
-                line:SetPoint("TOPLEFT", 52, -cy - 17)
-                line:SetWidth(textW)
-                line:SetWordWrap(false)
-                local eff = Effect(best, fam)
-                line:SetText(NameText(best) .. (eff ~= "" and ("  |cff8c8c8c" .. eff .. "|r") or "")
-                    .. "  " .. CostText(best))
-                cy = cy + 48
-            end
-            y = UI.Finish(s, cy - 4, y)
+    -- what your set uses, to mark it
+    local inSet = {}
+    if Bo.BuildSet then
+        local ok, set = pcall(Bo.BuildSet, Bo, ctx, Bo.Tier())
+        if ok and set then
+            for _, c in ipairs(set.picks) do inSet[c.r] = true end
         end
     end
-    if #picks == 0 then
-        local s = self:AcquireSection("Boosts", y)
+    local CW, TOP = UI.CW, UI.SECTION_TOP
+    local groups = Bo:ViewGroups(picks, view)
+    for _, g in ipairs(groups) do
+        local rows = g.rows
+        local s = ui:AcquireSection(g.ex.label .. " (" .. #rows .. ")"
+            .. (g.ex.long ~= "" and ("  |cff8c8c8c" .. g.ex.long .. "|r") or ""), y)
+        local cy = TOP
+        for _, pk in ipairs(rows) do
+            local fam, best = pk.fam, pk.best
+            local b = s:Slot(34)
+            b:SetPoint("TOPLEFT", 10, -cy)
+            SetRecordSlot(b, best, fam.label)
+            -- the weaker ones and the next one, from the right edge
+            local right = {}
+            for i = 1, math.min(MAX_ALTS, #pk.alts) do right[#right + 1] = { r = pk.alts[i] } end
+            if pk.nextUp then right[#right + 1] = { r = pk.nextUp, next = true } end
+            local x = CW - 10 - #right * (ALT_SLOT + 6) + 6
+            local textW = x - 52 - 12
+            for _, e in ipairs(right) do
+                local a = s:Slot(ALT_SLOT)
+                a:SetPoint("TOPLEFT", x, -cy)
+                SetRecordSlot(a, e.r, e.next and ("Next: at level " .. UnlockLevel(e.r)) or ("Weaker: " .. fam.label))
+                local lbl = s:Text("GameFontHighlightSmall")
+                lbl:SetPoint("TOP", a, "BOTTOM", 0, -1)
+                lbl:SetText(e.next and ("|cffff8040Lv " .. UnlockLevel(e.r) .. "|r") or CostText(e.r))
+                x = x + ALT_SLOT + 6
+            end
+            local title = s:Text("GameFontNormalSmall")
+            title:SetPoint("TOPLEFT", 52, -cy - 1)
+            title:SetWidth(textW)
+            title:SetWordWrap(false)
+            title:SetText(fam.label .. (inSet[best] and "  |cff40ff40in your set|r" or "")
+                .. ((#pk.alts > 0 or pk.nextUp) and "" or "  |cff8c8c8c(only one)|r"))
+            local line = s:Text("GameFontHighlightSmall")
+            line:SetPoint("TOPLEFT", 52, -cy - 17)
+            line:SetWidth(textW)
+            line:SetWordWrap(false)
+            local eff = Effect(best, fam)
+            line:SetText(NameText(best) .. (eff ~= "" and ("  |cff8c8c8c" .. eff .. "|r") or "")
+                .. "  " .. CostText(best))
+            cy = cy + 48
+        end
+        y = UI.Finish(s, cy - 4, y)
+    end
+    if #groups == 0 then
+        local s = ui:AcquireSection(VIEW_BY[view].label, y)
         local t = s:Text("GameFontDisableSmall")
         t:SetPoint("TOPLEFT", 10, -TOP)
         t:SetText("Nothing for this class and level" .. (ctx.text ~= "" and (" matching \"" .. ctx.text .. "\"") or "") .. ".")
         y = UI.Finish(s, TOP + 16, y)
     end
+    return y
+end
+
+-- The Boosts pages: the plan ("boosts:") or one kind ("boosts:weapon").
+function UI:RenderBoosts()
+    local query = (ns.db.tab == "Boosts" and self.search and self.search:GetText()) or Bo.query or ""
+    Bo.query = query
+    local ctx = Bo:Context(query)
+    local view = Bo.ViewOf(self.stack[self.pos])
+    local hdr = self.hdrSlot
+    hdr.link, hdr.tipLink, hdr.label, hdr.extra = nil, nil, nil, nil
+    hdr.icon:SetTexture("Interface\\Icons\\INV_Potion_93")
+    hdr.count:SetText("")
+    hdr:Show()
+    local who = "level " .. ctx.level .. " " .. ClassLabel(ctx.class)
+    self.hdrName:SetTextColor(1, 0.82, 0)
+    -- room for the spending and spec dropdowns on the right
+    self.hdrSub:SetWidth(Bo.SUB_WIDTH)
+    self.hdrSub:SetWordWrap(false)
+    local y = 0
+    if view then
+        self.hdrName:SetText(VIEW_BY[view].label .. " for a " .. who)
+        self.hdrSub:SetText("Best first, cheaper on the right")
+        y = DrawView(self, ctx, view, y)
+    else
+        self.hdrName:SetText("Boosts for a " .. who)
+        self.hdrSub:SetText("")
+        if Bo.DrawPlan then
+            local ok, res = pcall(Bo.DrawPlan, Bo, self, ctx, y)
+            if ok and type(res) == "number" then y = res
+            elseif not ok then print("|cffff8c1aRoni's ItemPedia|r: could not draw the plan: " .. tostring(res)) end
+        end
+    end
+    Bo:ShowBar(true)
     self.content:SetHeight(math.max(1, y))
 end
 
@@ -863,154 +877,209 @@ function UI:SectionAlternatives(link, y)
 end
 
 ---------------------------------------------------------------------------
--- Slot filter panel, docked beside the window like the item browser's
+-- Left list of the Boosts tab: the plan, then a row per kind of boost
+-- with how many kinds there are for you. Drawn in place of the item grid.
 ---------------------------------------------------------------------------
 local WHITE = "Interface\\Buttons\\WHITE8X8"
-local PW = 238
+local ROW_H = 26
+local PLAN_ICON = "Interface\\Icons\\INV_Potion_93"
 
-local function SlotList()
-    local out = {}
-    for _, s in ipairs(B.ENCHANT_SLOTS) do out[#out + 1] = { key = s[1], label = s[2] } end
-    out[#out + 1] = { key = "none", label = "No slot: elixirs, food, potions...", short = "No slot" }
-    return out
-end
-
--- "Wrist, Hands" for the page header; nil without a filter
-function Bo:SlotText()
-    local sel = SlotSelection()
-    if not sel then return nil end
-    local parts = {}
-    for _, s in ipairs(SlotList()) do
-        if sel[s.key] then parts[#parts + 1] = s.short or s.label end
+-- { { key, label, count, icon = record } }; the plan has no key
+function Bo:ListRows(query)
+    self.query = query or ""
+    local ctx = self:Context(self.query)
+    local picks = self:Picks(ctx)
+    local rows = { { label = "Your plan", sub = "set and camp" } }
+    for _, v in ipairs(VIEWS) do
+        local n, icon, seen = 0, nil, {}
+        for _, g in ipairs(self:ViewGroups(picks, v.key)) do
+            for _, pk in ipairs(g.rows) do
+                if not seen[pk.fam] then
+                    seen[pk.fam] = true
+                    n = n + 1
+                    icon = icon or pk.best
+                end
+            end
+        end
+        if n > 0 then rows[#rows + 1] = { key = v.key, label = v.label, count = n, icon = icon } end
     end
-    return table.concat(parts, ", ")
+    return rows
 end
 
--- The list and the page follow the filter
-local function Changed()
-    if not (UI.frame and UI.frame:IsShown()) then return end
-    if UI.stack[UI.pos] == "boosts:" then UI:Render() else UI:RefreshList() end
-end
-
-function Bo:Anchor()
-    local p, f = self.panel, UI.frame
-    if not (p and f) then return end
-    p:ClearAllPoints()
-    local left = f:GetLeft()
-    if left and left < PW + 4 then
-        p:SetPoint("TOPLEFT", f, "TOPRIGHT", -2, 0)
-    else
-        p:SetPoint("TOPRIGHT", f, "TOPLEFT", 2, 0)
-    end
-end
-
-function Bo:CreatePanel()
-    if self.panel then return end
-    local f = UI.frame
-    local p = CreateFrame("Frame", "RonisItemPediaBoostsPanel", f, "BackdropTemplate")
-    self.panel = p
-    p:SetSize(PW, f:GetHeight())
-    p:EnableMouse(true)
-    p:SetBackdrop({
-        bgFile = WHITE,
-        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", edgeSize = 16,
-        insets = { left = 4, right = 4, top = 4, bottom = 4 },
-    })
-    p:SetBackdropColor(0.08, 0.08, 0.08, 0.97)
-    p:SetBackdropBorderColor(0.6, 0.6, 0.6, 1)
-
-    local title = p:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    title:SetPoint("TOPLEFT", 12, -12)
-    title:SetText("Boost Filters")
-    local clear = CreateFrame("Button", nil, p, "UIPanelButtonTemplate")
-    clear:SetSize(60, 20)
-    clear:SetPoint("TOPRIGHT", -10, -8)
-    clear:SetText("Clear")
-    clear:SetScript("OnClick", function()
-        State().slots = {}
-        Bo:RefreshPanel()
-        Changed()
+local function ListRow(parent, i)
+    Bo.listRows = Bo.listRows or {}
+    local r = Bo.listRows[i]
+    if r then return r end
+    r = CreateFrame("Button", nil, parent)
+    r:SetHeight(ROW_H)
+    r.bg = r:CreateTexture(nil, "BACKGROUND")
+    r.bg:SetAllPoints()
+    r.bg:SetColorTexture(1, 0.82, 0, 0.14)
+    local hl = r:CreateTexture(nil, "HIGHLIGHT")
+    hl:SetAllPoints()
+    hl:SetColorTexture(1, 1, 1, 0.06)
+    r.slot = ns.CreateSlot(r, 22)
+    r.slot:SetPoint("LEFT", 2, 0)
+    r.slot:EnableMouse(false)
+    r.text = r:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    r.text:SetPoint("LEFT", r.slot, "RIGHT", 8, 0)
+    r.text:SetJustifyH("LEFT")
+    r.count = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    r.count:SetPoint("RIGHT", -6, 0)
+    r.count:SetJustifyH("RIGHT")
+    r.count:SetTextColor(0.55, 0.55, 0.55)
+    r:SetScript("OnClick", function(self)
+        ns.Open(self.view and ("boosts:" .. self.view) or "boosts:")
     end)
-    self.clear = clear
+    Bo.listRows[i] = r
+    return r
+end
 
-    local inner = CreateFrame("Frame", nil, p, "BackdropTemplate")
-    inner:SetPoint("TOPLEFT", 8, -34)
-    inner:SetPoint("BOTTOMRIGHT", -8, 8)
-    inner:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
-    inner:SetBackdropColor(0.03, 0.03, 0.03, 0.9)
-    inner:SetBackdropBorderColor(0, 0, 0, 1)
+-- Draws the rows into the list's scroll child; returns the height used.
+function Bo:DrawList(parent, width, curLink)
+    local cur = self.ViewOf(curLink)
+    local onPlan = curLink == "boosts:"
+    self.listHead = self.listHead or parent:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    local head = self.listHead
+    head:Hide()
+    local rows = self:ListRows(UI.search and UI.search:GetText() or "")
+    local y = 0
+    for i, row in ipairs(rows) do
+        local r = ListRow(parent, i)
+        r.view = row.key
+        if i == 2 then
+            head:ClearAllPoints()
+            head:SetPoint("TOPLEFT", 6, -y - 8)
+            head:SetText("Every boost by kind")
+            head:Show()
+            y = y + 24
+        end
+        r:ClearAllPoints()
+        r:SetPoint("TOPLEFT", 0, -y)
+        r:SetWidth(width)
+        if row.icon then
+            SetRecordSlot(r.slot, row.icon)
+        else
+            r.slot.link, r.slot.tipLink, r.slot.extra = nil, nil, nil
+            r.slot.icon:SetTexture(PLAN_ICON)
+            if r.slot.count then r.slot.count:SetText("") end
+        end
+        r.text:SetText(row.label)
+        r.count:SetText(row.count and tostring(row.count) or row.sub)
+        local on = (row.key == nil and onPlan) or (row.key ~= nil and row.key == cur)
+        r.bg:SetShown(on)
+        r.text:SetTextColor(on and 1 or 0.9, on and 0.82 or 0.9, on and 0 or 0.9)
+        r:Show()
+        y = y + ROW_H + 2
+    end
+    for i = #rows + 1, #self.listRows do self.listRows[i]:Hide() end
+    return y
+end
 
-    local head = inner:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    head:SetPoint("TOPLEFT", 8, -8)
-    head:SetText("Slots")
+function Bo:HideList()
+    for _, r in ipairs(self.listRows or {}) do r:Hide() end
+    if self.listHead then self.listHead:Hide() end
+end
 
-    self.checks = {}
-    local y = 26
-    for _, s in ipairs(SlotList()) do
-        local c = CreateFrame("CheckButton", nil, inner, "UICheckButtonTemplate")
-        c:SetSize(22, 22)
-        c:SetPoint("TOPLEFT", 4, -y)
-        c.slot = s
-        local label = c.Text or c.text
-        if label then label:SetFontObject("GameFontHighlightSmall") end
-        c:SetScript("OnClick", function(btn)
-            State().slots[s.key] = btn:GetChecked() and true or nil
-            Changed()
+---------------------------------------------------------------------------
+-- Spending and spec dropdowns in the page header (boosts pages only)
+---------------------------------------------------------------------------
+local DD_W = 104
+Bo.SUB_WIDTH = 200
+
+local function OnBoostsPage()
+    local link = UI.stack[UI.pos]
+    return UI.frame and UI.frame:IsShown() and (link == "boosts:" or Bo.ViewOf(link) ~= nil)
+end
+
+local function Dropdown(parent, getOptions, getValue, onPick, tip)
+    local d = CreateFrame("Button", nil, parent, "BackdropTemplate")
+    d:SetSize(DD_W, 20)
+    d:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
+    d:SetBackdropColor(0.12, 0.12, 0.12, 1)
+    d:SetBackdropBorderColor(0.35, 0.35, 0.35, 1)
+    d.text = d:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    d.text:SetPoint("LEFT", 6, 0)
+    d.text:SetPoint("RIGHT", -16, 0)
+    d.text:SetJustifyH("LEFT")
+    d.text:SetWordWrap(false)
+    local arrow = d:CreateTexture(nil, "ARTWORK")
+    arrow:SetSize(12, 12)
+    arrow:SetPoint("RIGHT", -3, -1)
+    arrow:SetTexture("Interface\\Buttons\\Arrow-Down-Up")
+    local hl = d:CreateTexture(nil, "HIGHLIGHT")
+    hl:SetAllPoints()
+    hl:SetColorTexture(1, 1, 1, 0.08)
+    d:SetScript("OnClick", function(self)
+        GameTooltip:Hide()
+        B.OpenPopup(self, getOptions(), getValue(), function(v)
+            onPick(v)
+            if OnBoostsPage() then UI:Render() end
         end)
-        self.checks[#self.checks + 1] = c
-        y = y + 22
-    end
-
-    local hint = inner:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-    hint:SetPoint("TOPLEFT", 8, -y - 8)
-    hint:SetWidth(PW - 32)
-    hint:SetJustifyH("LEFT")
-    hint:SetText("Nothing checked shows everything. The number is how many kinds of boost go there. "
-        .. "Type a level or class in the search box (40, mage 40).")
-    self:RefreshPanel()
-end
-
--- Shows the saved checks and how many families each slot has.
-function Bo:RefreshPanel()
-    if not self.panel then return end
-    local sel = State().slots
-    local counts = self.counts or {}
-    for _, c in ipairs(self.checks) do
-        c:SetChecked(sel[c.slot.key] == true)
-        local label = c.Text or c.text
-        local n = counts[c.slot.key] or 0
-        if label then
-            label:SetText(c.slot.label .. "  |cff8c8c8c" .. n .. "|r")
-            label:SetTextColor(n > 0 and 1 or 0.5, n > 0 and 1 or 0.5, n > 0 and 1 or 0.5)
+    end)
+    d:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+        GameTooltip:SetText(tip(), 1, 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    d:SetScript("OnLeave", GameTooltip_Hide)
+    d.Update = function(self)
+        local v = getValue()
+        for _, o in ipairs(getOptions()) do
+            if o.value == v then self.text:SetText(o.text) end
         end
     end
+    return d
 end
 
--- picks: every pick for the class and level, before the slot filter
-function Bo:UpdateCounts(picks)
-    local counts = {}
-    for _, s in ipairs(SlotList()) do
-        local one = { [s.key] = true }
-        local n = 0
-        for _, pk in ipairs(picks) do
-            if MatchesSlots(pk.fam, one) then n = n + 1 end
+function Bo:CreateBar()
+    if self.bar then return end
+    local right = UI.hdrName:GetParent()
+    local bar = CreateFrame("Frame", nil, right)
+    bar:SetSize(DD_W * 2 + 6, 20)
+    bar:SetPoint("TOPRIGHT", right, "TOPRIGHT", -10, -36)
+    self.bar = bar
+    local function Class() return Bo:Context(Bo.query or "").class end
+    self.tierDrop = Dropdown(bar, function()
+        local out = {}
+        for _, t in ipairs(Bo.TIERS) do out[#out + 1] = { value = t, text = Bo.TIER_LABEL[t] } end
+        return out
+    end, function() return Bo.Tier() end, function(v) State().tier = v end, function()
+        local lines = { "How much to spend on your set:" }
+        for _, t in ipairs(Bo.TIERS) do
+            lines[#lines + 1] = "|cffffd100" .. Bo.TIER_LABEL[t] .. "|r  " .. Bo.TIER_TIP[t]
         end
-        counts[s.key] = n
-    end
-    self.counts = counts
-    self:RefreshPanel()
+        return table.concat(lines, "\n")
+    end)
+    self.tierDrop:SetPoint("LEFT", 0, 0)
+    self.specDrop = Dropdown(bar, function()
+        local _, _, list = Bo.SpecOf(Class())
+        local out = {}
+        for i, s in ipairs(list) do out[#out + 1] = { value = i, text = s[1] } end
+        return out
+    end, function()
+        local _, i = Bo.SpecOf(Class())
+        return i
+    end, function(v) Bo.SetSpec(Class(), v) end, function()
+        return "Which stats count for your set and camp."
+    end)
+    self.specDrop:SetPoint("LEFT", self.tierDrop, "RIGHT", 6, 0)
 end
 
-function Bo:ShowPanel()
-    if not UI.frame then return end
-    self:CreatePanel()
-    self:Anchor()
-    if not self.panel:IsShown() then
-        self.panel:Show()
-        self:RefreshPanel()
+-- show: on a boosts page
+function Bo:ShowBar(show)
+    if not show then
+        if self.bar then self.bar:Hide() end
+        return
     end
+    if not (self.TIERS and UI.hdrName) then return end
+    self:CreateBar()
+    self.tierDrop:Update()
+    self.specDrop:Update()
+    self.bar:Show()
 end
 
-function Bo:HidePanel()
-    if self.panel then self.panel:Hide() end
-end
+-- for BoostSet.lua
+Bo.StatOf, Bo.STAT_NAME, Bo.PERCENT, Bo.ALL_STATS = StatOf, STAT_NAME, PERCENT, ALL_STATS
+Bo.CLASS_IDS, Bo.ClassLabel, Bo.SetRecordSlot, Bo.NameText = CLASS_IDS, ClassLabel, SetRecordSlot, NameText
+Bo.WeaponsOK = WeaponsOK

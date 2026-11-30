@@ -9,6 +9,7 @@
 //   node tools/gen_item_browse.js <dir-with-csvs> <build> > Data/ItemBrowse.lua
 // Needed tables (https://wago.tools/db2/<Table>/csv?build=<build>):
 //   Item, ItemSparse, ItemEffect, ItemXItemEffect, SpellEffect, SpellName,
+//   SpellMisc, SpellDuration,
 //   SpellEquippedItems, SpellItemEnchantment, SkillLine, SkillLineAbility, RandPropPoints,
 //   ItemArmorQuality, ItemArmorShield, ItemArmorTotal, ArmorLocation,
 //   ItemDamageOneHand, ItemDamageOneHandCaster, ItemDamageTwoHand,
@@ -110,6 +111,18 @@ const spellEffects = groupBy(load("SpellEffect"), "SpellID");
 const spellNames = new Map(load("SpellName").map(r => [num(r.ID), r.Name_lang]));
 const equipped = byKey(load("SpellEquippedItems"), "SpellID");
 const enchantments = byKey(load("SpellItemEnchantment"));
+// buff durations: SpellMisc.DurationIndex -> SpellDuration.Duration (ms)
+const spellDurIndex = new Map(load("SpellMisc").map(r => [num(r.SpellID), num(r.DurationIndex)]));
+const durations = new Map(load("SpellDuration").map(r => [num(r.ID), num(r.Duration)]));
+// longest aura a spell (or a spell it triggers, like Well Fed after eating) puts up, in ms
+function durationOf(spell, depth = 0) {
+  let best = durations.get(spellDurIndex.get(spell)) || 0;
+  if (depth < 2) for (const f of spellEffects.get(spell) || []) {
+    const t = num(f.EffectTriggerSpell);
+    if (t > 0) best = Math.max(best, durationOf(t, depth + 1));
+  }
+  return best;
+}
 const rpp = byKey(load("RandPropPoints"));
 // Forever splits some professions into tiers ("First Aid" 2942 under 129):
 // requirements use the profession's own skill line.
@@ -384,6 +397,7 @@ for (const s of sparse) {
 
   // spells: use, equip, chance on hit, learn
   const consumable = cls === 0;
+  let dur = 0;
   for (const x of itemXEffect.get(id) || []) {
     const e = itemEffects.get(num(x.ItemEffectID));
     if (!e) continue;
@@ -391,6 +405,7 @@ for (const s of sparse) {
     if (trig === 0 || trig === 5) {
       flags |= F.USE;
       util |= utilityOf(spell);
+      if (consumable) dur = Math.max(dur, durationOf(spell));
       const ench = enchantSpell(spell);
       if (ench) {
         flags |= ench.flags;
@@ -446,7 +461,7 @@ for (const s of sparse) {
   const statList = [];
   for (const [st, v] of [...stats].sort((a, b) => a[0] - b[0])) if (v) statList.push(st, v);
   records.push({ id, fields: [id, cls, sub, inv, ilvl, req, flags, v1, v2, v3, v4], stats: statList, req: reqT,
-    buy: num(s.BuyPrice), buyCount: num(s.VendorStackCount) });
+    buy: num(s.BuyPrice), buyCount: num(s.VendorStackCount), dur: Math.round(dur / 1000) });
 }
 records.sort((a, b) => a.id - b.id);
 
@@ -496,6 +511,13 @@ res.push("");
 res.push("-- Enchanting formulas: { spellID, slotMask, flags, stats }");
 res.push("function ns.LoadEnchantData() return {");
 for (const [spell, slots, flags, st] of enchants) res.push(luaList(trim([spell, slots, flags, st.length ? luaList(st) : 0])) + ",");
+res.push("} end");
+res.push("");
+res.push("-- How long a consumable's buff lasts, in seconds: { itemID, seconds, ... }");
+res.push("-- (temporary weapon enchants have none in the client data)");
+res.push("function ns.LoadBuffDurations() return {");
+const durRows = records.filter(r => r.dur > 0);
+for (let i = 0; i < durRows.length; i += 12) res.push(durRows.slice(i, i + 12).map(r => r.id + "," + r.dur).join(",") + ",");
 res.push("} end");
 res.push("");
 res.push("-- Vendor buy prices in copper: { itemID, price, ... } and the stack size a");

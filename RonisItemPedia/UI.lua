@@ -883,7 +883,6 @@ function UI:Create()
         ns.db.pos = { p, x, y }
         -- the filter panels flip sides near the screen edge
         if ns.Browse then ns.Browse:Anchor() end
-        if ns.Boosts then ns.Boosts:Anchor() end
     end)
 
     local title = bar:CreateFontString(nil, "OVERLAY", "GameFontNormal")
@@ -933,7 +932,7 @@ function UI:Create()
         -- on the Boosts tab the search box picks the class and level of the page
         -- and on the Quests tab it searches quests too
         local page = UI.stack[UI.pos]
-        if (ns.db.tab == "Boosts" and page == "boosts:") or (ns.db.tab == "Quests" and page == "quests:") then
+        if (ns.db.tab == "Boosts" and type(page) == "string" and page:match("^boosts:")) or (ns.db.tab == "Quests" and page == "quests:") then
             UI:Render()
         else
             UI:RefreshList()
@@ -1046,13 +1045,6 @@ function UI:GatherList()
         -- every item already: the search box only narrows the filtered list
         local links, more = ns.Browse:Links(self.search:GetText())
         self.browseMore = more > 0 and more or nil
-        self.searchMore = nil
-        return links
-    end
-    if tab == "Boosts" then
-        local links, extra, heads = ns.Boosts:Links(self.search:GetText())
-        self.listExtra = extra
-        self.listHeads = heads
         self.searchMore = nil
         return links
     end
@@ -1179,10 +1171,22 @@ function UI:RefreshList()
     local browsing = ns.db.tab == "Browse"
     local boosting = ns.db.tab == "Boosts"
     if browsing then ns.Browse:ShowPanel() else ns.Browse:HidePanel() end
-    if boosting then ns.Boosts:ShowPanel() else ns.Boosts:HidePanel() end
     if ns.db.tab == "Quests" then ns.Alts:ShowPanel() else ns.Alts:HidePanel() end
     self.search.hint:SetText(SEARCH_HINT[ns.db.tab] or "Search any item: name or ID...")
 
+    -- the Boosts tab lists its pages instead of items (Boosts.lua)
+    if boosting then
+        for _, b in ipairs(self.listSlots) do b:Hide() end
+        for _, h in ipairs(self.listHeadTexts or {}) do h:Hide() end
+        self.listMore:Hide()
+        self.moreButton:Hide()
+        self.listEmpty:Hide()
+        self.firstResult = nil
+        local h = ns.Boosts:DrawList(self.listChild, LW - 32, self.stack[self.pos])
+        self.listChild:SetHeight(math.max(1, h))
+        return
+    end
+    ns.Boosts:HideList()
     local list = self:GatherList()
     self.firstResult = list[1]
     local curKey = ns.LinkKey(self.stack[self.pos])
@@ -1261,6 +1265,10 @@ function UI:Render()
     end
     self.pending = nil
     self.waitNames = {}
+    -- the Boosts pages narrow the subtitle for their dropdowns
+    if ns.Boosts then ns.Boosts:ShowBar(false) end
+    self.hdrSub:SetWidth(0)
+    self.hdrSub:SetWordWrap(true)
 
     if not link then
         self.hdrSlot:Hide()
@@ -1278,7 +1286,7 @@ function UI:Render()
         self:RefreshList()
         return
     end
-    if link == "boosts:" then
+    if link == "boosts:" or ns.Boosts.ViewOf(link) then
         local ok, err = pcall(self.RenderBoosts, self)
         if not ok then print("|cffff8c1aRoni's ItemPedia|r: could not draw the boosts: " .. tostring(err)) end
         self:RefreshList()

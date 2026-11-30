@@ -451,17 +451,45 @@ return function(T)
         T.ok(Pick(rogue, "Bandages"), "another class: professions are not checked")
     end)
 
-    T.test("boosts tab: best picks, the boosts page and alternatives with prices", function()
+    -- the Boosts tab's list rows by label
+    local function ListRows(S)
+        local out = {}
+        for _, r in ipairs(S.ns.Boosts.listRows or {}) do
+            if r._shown then out[r.text._text] = r end
+        end
+        return out
+    end
+    local function ClickRow(S, label)
+        local r = ListRows(S)[label]
+        if not r then error("no list row " .. label, 2) end
+        r._scripts.OnClick(r)
+        S.Advance(1)
+    end
+
+    T.test("boosts tab: the plan, a page per kind and alternatives with prices", function()
         local A = FakeAuctionator({ [8173] = 4500, [4265] = 1800, [2313] = 600, [2304] = 150, [15564] = 20000 })
         local S = T.Login({ class = "WARRIOR", level = 34, globals = { Auctionator = A } })
         S.Slash("/pedia", "boosts")
         S.Advance(1)
         local UI = S.ns.UI
         T.eq(S.env.RonisItemPediaDB.tab, "Boosts", "Boosts tab")
-        T.eq(UI.stack[UI.pos], "boosts:", "boosts page open")
-        T.ok(T.Has(S, "item:8173"), "Thick Armor Kit in the list")
-        T.ok(not T.Has(S, "item:4265"), "only the best of each family")
+        T.eq(UI.stack[UI.pos], "boosts:", "opens on the plan")
         T.eq(UI.hdrName._text, "Boosts for a level 34 Warrior", "page title")
+        T.ok(FindSection(S, "Your set"), "your set on the plan")
+        T.ok(FindSection(S, "Camp"), "camp beside it")
+        T.ok(FindSection(S, "How it works"), "a short note")
+        T.eq(#T.List(S), 0, "no item grid on the Boosts tab")
+        local rows = ListRows(S)
+        for _, want in ipairs({ "Your plan", "Weapon", "Armor enchants", "Elixirs and flasks", "Potions" }) do
+            T.ok(rows[want], "list row " .. want)
+        end
+        T.ok(rows["Your plan"].bg._shown, "the plan is selected")
+        T.ok(tonumber(rows["Armor enchants"].count._text) > 3, "how many kinds of armor enchant")
+
+        ClickRow(S, "Armor enchants")
+        T.eq(UI.stack[UI.pos], "boosts:armor", "armor page")
+        T.eq(UI.hdrName._text, "Armor enchants for a level 34 Warrior", "armor page title")
+        T.ok(ListRows(S)["Armor enchants"].bg._shown, "its row is selected")
         local armor = FindSection(S, "Chest: enchant or armor kit (")
         T.ok(armor, "chest section: enchant or armor kit")
         local text = SectionText(armor)
@@ -469,23 +497,28 @@ return function(T)
         T.ok(text:find("45s", 1, true), "Thick Armor Kit price")
         T.ok(text:find("18s", 1, true), "Heavy Armor Kit price beside it")
         T.ok(text:find("Lv 40", 1, true), "next one at level 40")
+        T.ok(not FindSection(S, "Potions ("), "only armor enchants")
+
+        ClickRow(S, "Weapon")
         T.ok(FindSection(S, "Stone, oil or poison ("), "stones section")
         T.ok(FindSection(S, "Weapon enchant ("), "weapon enchants are their own section")
-
         S.Type(UI.search, "mage 40")
         S.Advance(1)
-        T.eq(UI.hdrName._text, "Boosts for a level 40 Mage", "search box picks class and level")
-        T.ok(T.Has(S, "item:20750"), "Wizard Oil listed for a level 40 mage")
+        T.eq(UI.hdrName._text, "Weapon for a level 40 Mage", "search box picks class and level")
+        T.ok(SectionText(FindSection(S, "Stone, oil or poison (")):find("Wizard Oil", 1, true), "Wizard Oil for a mage")
 
         S.ns.Open("item:4265")
+        T.ok(not S.ns.Boosts.bar._shown, "no dropdowns on an item page")
         local alt = FindSection(S, "Alternatives: Armor Kit (")
         T.ok(alt, "alternatives on the Heavy Armor Kit page")
-        local rows = SectionText(alt)
-        T.ok(rows:find("Thick Armor Kit", 1, true) and rows:find("best for you", 1, true), "best one marked")
-        T.ok(rows:find("1.5g", 1, true) or rows:find("2.0g", 1, true), "Rugged Armor Kit price")
-        T.ok(rows:find("Lv 40", 1, true), "required level shown")
-        S.ns.UI:Back()
-        T.eq(UI.stack[UI.pos], "boosts:", "back to the boosts page")
+        local arows = SectionText(alt)
+        T.ok(arows:find("Thick Armor Kit", 1, true) and arows:find("best for you", 1, true), "best one marked")
+        T.ok(arows:find("1.5g", 1, true) or arows:find("2.0g", 1, true), "Rugged Armor Kit price")
+        T.ok(arows:find("Lv 40", 1, true), "required level shown")
+        UI:Back()
+        T.eq(UI.stack[UI.pos], "boosts:weapon", "back to the weapon page")
+        UI:Back()
+        T.eq(UI.stack[UI.pos], "boosts:armor", "and the armor page")
     end)
 
     T.test("boosts: enchants with their reagent cost", function()
@@ -511,56 +544,32 @@ return function(T)
         T.ok(SectionText(alt):find("mats", 1, true), "reagent cost shown")
     end)
 
-    T.test("boosts: slot filter panel narrows the list and the page", function()
+    T.test("boosts: spending and spec dropdowns, the list follows the search", function()
         local S = T.Login({ class = "WARRIOR", level = 34 })
         S.Slash("/pedia", "boosts")
         S.Advance(1)
         local Bo, UI = S.ns.Boosts, S.ns.UI
-        local panel = S.env.RonisItemPediaBoostsPanel
-        T.ok(panel and panel._shown, "slot panel beside the window")
-        local function SlotCheck(label)
-            for _, c in ipairs(Bo.checks) do
-                if c.slot.label == label then return c end
-            end
-            error("no slot check " .. label, 2)
-        end
-        local wrist = SlotCheck("Wrist")
-        T.ok((wrist.Text._text or ""):find("Wrist  |cff8c8c8c%d+|r"), "wrist shows a count")
-        T.ok(Bo.counts[16] > 0, "something goes on the wrist")
-        local all = #T.List(S)
-
-        wrist:Click()
+        T.ok(Bo.bar and Bo.bar._shown, "dropdowns in the page header")
+        T.eq(Bo.tierDrop.text._text, "Best value", "spending level")
+        T.eq(Bo.specDrop.text._text, "Arms / Fury", "spec")
+        T.Pick(S, Bo.tierDrop, "Max")
+        T.eq(S.ns.db.boosts.tier, "max", "spending level saved")
+        T.eq(Bo.tierDrop.text._text, "Max", "dropdown shows it")
+        T.Pick(S, Bo.specDrop, "Protection")
+        T.eq(S.ns.db.boosts.spec.WARRIOR, 2, "spec saved per class")
+        T.eq(UI.stack[UI.pos], "boosts:", "still on the plan")
+        -- the search box narrows the kinds
+        S.Type(UI.search, "oil")
         S.Advance(1)
-        local list = T.List(S)
-        T.ok(#list > 0 and #list < all, "fewer boosts")
-        T.ok(not T.Has(S, "item:8173"), "armor kits do not go on the wrist")
-        for _, link in ipairs(list) do
-            local fam = Bo:FamilyOf(link)
-            T.ok(Bo.MatchesSlots(fam, { [16] = true }), link .. " goes on the wrist")
-        end
-        T.ok(UI.hdrSub._text:find("Only: Wrist", 1, true), "page says what it shows")
-        T.ok(not FindSection(S, "Potions ("), "no potions with a slot checked")
-
-        SlotCheck("Chest"):Click()
+        local rows = ListRows(S)
+        T.ok(rows["Your plan"] and rows["Weapon"], "plan and weapon")
+        T.ok(not rows["Potions"], "no potions match oil")
+        -- other tabs: the item grid again, no dropdowns
+        UI.tabs[1]._scripts.OnClick(UI.tabs[1])
         S.Advance(1)
-        T.ok(T.Has(S, "item:8173"), "Thick Armor Kit goes on the chest")
-        SlotCheck("No slot: elixirs, food, potions..."):Click()
-        S.Advance(1)
-        T.ok(FindSection(S, "Potions ("), "consumables with No slot")
-        T.ok(UI.hdrSub._text:find("Only: Chest, Wrist, No slot", 1, true), "all three named, in slot order")
-
-        -- saved, and Clear shows everything again
-        local saved = T.Logout(S)
-        local S2 = T.Login({ class = "WARRIOR", level = 34 }, saved)
-        S2.Slash("/pedia", "boosts")
-        S2.Advance(1)
-        local Bo2 = S2.ns.Boosts
-        T.ok(Bo2.checks[6]:GetChecked(), "wrist still checked")
-        Bo2.clear:Click()
-        S2.Advance(1)
-        T.eq(#T.List(S2), all, "Clear: every boost again")
-        S2.ns.UI.tabs[1]._scripts.OnClick(S2.ns.UI.tabs[1])
-        T.ok(not S2.env.RonisItemPediaBoostsPanel._shown, "panel hidden on other tabs")
+        T.eq(next(ListRows(S)), nil, "boosts list hidden on other tabs")
+        S.ns.Open("item:4265")
+        T.ok(not Bo.bar._shown, "dropdowns hidden off the boosts pages")
     end)
 
     T.test("boosts: neck, off-hand and finger enchants have their own slot", function()
@@ -578,50 +587,28 @@ return function(T)
 
     T.test("boosts: grouped by what you pick one of", function()
         local S = T.Login({ class = "WARRIOR", level = 34 })
-        S.Slash("/pedia", "boosts")
-        S.Advance(1)
-        local Bo, UI = S.ns.Boosts, S.ns.UI
-        local list, heads = T.List(S), UI.listHeads
-        local function Plain(t) return (t:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
-        local labels, shown = {}, 0
-        for i in pairs(heads) do labels[#labels + 1] = Plain(heads[i]) end
-        for _, h in ipairs(UI.listHeadTexts) do
-            if h._shown then shown = shown + 1 end
+        local Bo = S.ns.Boosts
+        local picks = Bo:Picks(Bo:Context(""))
+        local function Labels(view)
+            local t = {}
+            for _, g in ipairs(Bo:ViewGroups(picks, view)) do t[#t + 1] = g.ex.label end
+            return table.concat(t, "|")
         end
-        T.eq(shown, #labels, "a header text per group")
-        local joined = table.concat(labels, "|")
-        for _, want in ipairs({ "Weapon enchant  pick one", "Stone, oil or poison  pick one",
-            "Chest: enchant or armor kit  pick one", "Elixirs  these stack", "Potions  pick one" }) do
-            T.ok(joined:find(want, 1, true), "header " .. want)
-        end
-        -- the group an item is listed under: the last header before it
-        local function GroupOf(link)
-            for i, l in ipairs(list) do
-                if l == link then
-                    for j = i, 1, -1 do
-                        if heads[j] then return Plain(heads[j]) end
-                    end
-                end
-            end
-        end
-        T.eq(GroupOf("item:7964"), "Stone, oil or poison  pick one", "Solid Sharpening Stone")
-        local kits = 0
-        for _, l in ipairs(list) do
-            if l == "item:8173" then kits = kits + 1 end
-        end
-        T.eq(kits, 4, "armor kit under chest, hands, legs and feet")
+        T.ok(Labels("weapon"):find("Weapon enchant|Stone, oil or poison", 1, true), "weapon: " .. Labels("weapon"))
+        T.ok(Labels("armor"):find("Chest: enchant or armor kit", 1, true), "armor: " .. Labels("armor"))
+        T.ok(Labels("elixir"):find("Elixirs", 1, true), "elixirs")
+        T.ok(Labels("potion"):find("Potions", 1, true), "potions")
         local fam = Bo:FamilyOf("item:8173")
         T.eq(table.concat(Bo.ExGroups(fam), ","), "s8,s32,s128,s256", "kit groups")
-        -- with the Chest slot checked, the kit shows once
-        for _, c in ipairs(Bo.checks) do
-            if c.slot.label == "Chest" then c:Click() end
-        end
+        -- the armor kit shows under chest, hands, legs and feet
+        S.ns.db.tab = "Boosts"
+        S.ns.Open("boosts:armor")
         S.Advance(1)
-        kits = 0
-        for _, l in ipairs(T.List(S)) do
-            if l == "item:8173" then kits = kits + 1 end
+        local kits = 0
+        for _, s in ipairs(Sections(S)) do
+            if SectionText(s):find("Thick Armor Kit", 1, true) then kits = kits + 1 end
         end
-        T.eq(kits, 1, "only under Chest")
+        T.eq(kits, 4, "armor kit under chest, hands, legs and feet")
         -- "Enchant Chest - Stats" is all stats, not agility
         local stats
         for _, f in ipairs(Bo:Families()) do
@@ -656,10 +643,13 @@ return function(T)
         local warrior = Bo:Picks(Bo:Context("warrior 30 water"))
         T.ok(Pick(warrior, "Water Breathing elixirs"), "warriors breathe water too")
         T.ok(not Pick(warrior, "Speed potions"), "only water")
-        -- the Boosts page has both groups
-        S.Slash("/pedia", "boosts")
+        -- the potions page has the utility potions, the utility page the rest
+        S.ns.db.tab = "Boosts"
+        S.ns.Open("boosts:potion")
         S.Advance(1)
         T.ok(FindSection(S, "Utility potions ("), "utility potions section")
+        S.ns.Open("boosts:utility")
+        S.Advance(1)
         T.ok(FindSection(S, "Utility ("), "utility section")
     end)
 
@@ -992,5 +982,110 @@ return function(T)
         S.Advance(1)
         S.env.SetItemRef("quest:305:13", "[Side Road]", "LeftButton")
         T.eq(S.ns.UI.stack[S.ns.UI.pos], "quest:305", "chat quest link opens it")
+    end)
+    T.test("boost set: spending levels, prices per hour, spec and the panel", function()
+        local S0 = T.Login({ level = 40 })
+        local Bo0 = S0.ns.Boosts
+        local ctx0 = Bo0:Context("warrior 40")
+        local max0 = Bo0:BuildSet(ctx0, "max")
+        T.ok(#max0.picks >= 4, "without prices Max still suggests the strongest")
+        T.eq(#Bo0:BuildSet(ctx0, "budget").picks, 0, "without prices Budget has nothing")
+        -- price every candidate: 1s each, the strongest stone 5g
+        -- price every candidate 1s, the strongest weapon buffs 5g
+        local prices, top = {}, 0
+        for _, c in ipairs(Bo0:Candidates(ctx0)) do
+            prices[c.r[1]] = 100
+            if c.slot == "weapon" then top = math.max(top, c.points) end
+        end
+        T.ok(top > 0, "weapon buffs for a warrior")
+        for _, c in ipairs(Bo0:Candidates(ctx0)) do
+            if c.slot == "weapon" and c.points == top then prices[c.r[1]] = 50000 end
+        end
+        local S = T.Login({ level = 40, globals = { Auctionator = FakeAuctionator(prices) } })
+        local Bo = S.ns.Boosts
+        local ctx = Bo:Context("warrior 40")
+        local max = Bo:BuildSet(ctx, "max")
+        local value = Bo:BuildSet(ctx, "value")
+        local function SlotItem(set, slot)
+            for _, c in ipairs(set.picks) do
+                if c.slot == slot then return c end
+            end
+        end
+        T.eq(SlotItem(max, "weapon").price, 50000, "Max takes a 5g stone")
+        T.ok(SlotItem(value, "weapon") == nil or SlotItem(value, "weapon").price == 100, "Best value takes a cheaper one")
+        local food = SlotItem(max, "food")
+        T.eq(food.dur, 900, "Well Fed lasts 15 minutes")
+        T.eq(math.floor(food.perHour + 0.5), 400, "1s food every 15 minutes: 4s an hour")
+        local seen = {}
+        for _, c in ipairs(max.picks) do
+            T.ok(not seen[c.slot], "one per slot and stat: " .. c.slot)
+            seen[c.slot] = true
+        end
+        -- a caster spec counts other stats
+        local mage = Bo:BuildSet(Bo:Context("mage 40"), "max")
+        T.ok(SlotItem(mage, "weapon") == nil or SlotItem(mage, "weapon").fam.stat ~= 200, "no sharpening stone for a mage")
+        -- the plan page and the spending dropdown
+        S.ns.db.boosts.tier = "max"
+        S.Slash("/pedia", "boosts")
+        S.Advance(1)
+        local UI = S.ns.UI
+        S.Type(UI.search, "warrior 40") -- the class the prices are for
+        S.Advance(1)
+        local sec = FindSection(S, "Your set")
+        T.ok(sec, "set on the plan page")
+        T.ok(SectionText(sec):find("/h", 1, true), "cost per hour shown")
+        T.ok(UI.hdrSub._text:find("an hour", 1, true), "total in the header")
+        local before = SectionText(sec)
+        T.Pick(S, Bo.tierDrop, "Budget")
+        T.ok(SectionText(FindSection(S, "Your set")) ~= before, "spending level changes the set")
+        -- the set is marked on its kind page
+        T.Pick(S, Bo.tierDrop, "Max")
+        S.ns.Open("boosts:weapon")
+        S.Advance(1)
+        T.ok(SectionText(FindSection(S, "Stone, oil or poison (")):find("in your set", 1, true), "set items marked")
+    end)
+
+    T.test("auction house scan: boost prices from the auction house, used first", function()
+        local S = T.Login({ level = 40 })
+        local Bo = S.ns.Boosts
+        local items = Bo:ScanItems()
+        T.ok(#items > 20, "boost items to scan")
+        local id = items[1]
+        S.ah = { [id] = { { 300, 1 }, { 500, 20 }, { 900, 5 } } }
+        S.env.AuctionHouseFrame = S.env.CreateFrame("Frame")
+        S.Fire("AUCTION_HOUSE_SHOW")
+        local button = S.env.RonisItemPediaScanButton
+        T.ok(button and button._shown, "scan button on the auction house")
+        button._scripts.OnClick(button)
+        S.Advance(#items * 0.2 + 5)
+        T.eq(S.ahQueries, #items, "one search per item")
+        T.eq(S.ns.AhScan:Price(id), 500, "cheapest tenth of the quantity, not the one odd cheap item")
+        T.eq(S.ns.Browse.Price({ id }), 500, "item prices use the scan")
+        T.ok(S.ns.db.ahScan.time, "scan time saved")
+        T.eq(S.ns.AhScan:Age(S.ns.db.ahScan.time), "1 min", "age shown")
+    end)
+    T.test("camp features: the best ones for your spec, clashing scrolls marked", function()
+        local S = T.Login({ level = 60 })
+        local Bo = S.ns.Boosts
+        local function Names(camp, n)
+            local t = {}
+            for i = 1, math.min(n, #camp) do t[#t + 1] = camp[i].f.name end
+            return table.concat(t, ",")
+        end
+        local warrior = Bo:Camp(Bo:Context("warrior 60"))
+        T.ok(Names(warrior, 3):find("Sharpening Wheel", 1, true) and Names(warrior, 3):find("Lodestone", 1, true),
+            "strength and attack power for a warrior: " .. Names(warrior, 3))
+        T.ok(warrior[1].stats[38] or warrior[1].stats[4], "top one is melee")
+        local mage = Bo:Camp(Bo:Context("mage 60"))
+        T.ok(Names(mage, 3):find("Mana Well", 1, true), "mana regeneration for a mage: " .. Names(mage, 3))
+        for _, c in ipairs(mage) do T.ok(c.f.name ~= "Lodestone", "no attack power for a mage") end
+        local low = Bo:Camp(Bo:Context("warrior 30"))
+        for _, c in ipairs(low) do
+            if c.f.name == "Lodestone" then T.eq(c.stats[38], 45, "half the attack power at level 30") end
+        end
+        S.ns.db.boosts.tier = "max"
+        S.Slash("/pedia", "boosts")
+        S.Advance(1)
+        T.ok(FindSection(S, "Camp"), "camp section on the Boosts page")
     end)
 end

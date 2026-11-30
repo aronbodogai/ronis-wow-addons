@@ -339,10 +339,15 @@ local function TSMAPI()
 end
 
 -- "Auctionator", "TSM", "Auctionator, TSM", or nil when neither is loaded
+-- (and our own boost price scan, AhScan.lua, has nothing)
 function B.PriceSources()
     local a, t = AuctionatorAPI(), TSMAPI()
-    if a and t then return "Auctionator, TSM" end
-    return (a and "Auctionator") or (t and "TSM") or nil
+    local own = ns.AhScan and ns.AhScan:HasData() and "ItemPedia scan" or nil
+    local list = {}
+    if own then list[#list + 1] = own end
+    if a then list[#list + 1] = "Auctionator" end
+    if t then list[#list + 1] = "TSM" end
+    return #list > 0 and table.concat(list, ", ") or nil
 end
 
 -- [itemID] = copper, or false for no price; cleared when prices change
@@ -354,7 +359,10 @@ local function Price(r)
     local v = prices[id]
     if v == nil then
         v = false
-        local api = AuctionatorAPI()
+        -- our own scan of the boost items is the freshest
+        local own = ns.AhScan and ns.AhScan:Price(id)
+        if own then v = own end
+        local api = not v and AuctionatorAPI()
         if api then
             local ok, p = pcall(api.GetAuctionPriceByItemID, ADDON, id)
             if ok and type(p) == "number" and p > 0 then v = p end
@@ -715,6 +723,8 @@ local function OpenPopup(owner, options, selected, onPick)
     p.sf:SetVerticalScroll(0)
     p:Show()
 end
+
+B.OpenPopup = OpenPopup -- the Boosts page dropdowns
 
 local function Dropdown(parent, width, getOptions, getValue, onPick)
     local d = CreateFrame("Button", nil, parent, "BackdropTemplate")
