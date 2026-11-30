@@ -934,6 +934,7 @@ return function(T)
         S.Advance(2)
         local me = S.ns.Alts.Key()
         T.ok(S.ns.db.chars[me] and S.ns.db.chars[me].items[1].id == 2589, "this character's quest items saved")
+        T.eq(S.ns.db.chars[me].name, "Tester Mock", "first name and surname")
         -- an alt saved earlier: Wool Cloth (tradable) and Gnoll Paw (not)
         S.ns.db.chars["Altie-Realm"] = { name = "Altie", class = "MAGE", level = 20,
             items = { { id = 2592, quests = { "Wool Run" } }, { id = 725, quests = { "Paws Off" } } } }

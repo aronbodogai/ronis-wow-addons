@@ -10,11 +10,18 @@ local UI = ns.UI
 local Alts = {}
 ns.Alts = Alts
 
+-- WoW Forever characters have a first name and a surname; UnitName gives
+-- them as two values.
+local function FullName()
+    local first, surname = UnitName("player")
+    if not first then return nil end
+    return (surname and surname ~= "") and (first .. " " .. surname) or first, first
+end
+
 local function Key()
-    local name = UnitName("player")
+    local name = FullName()
     if not name then return nil end
-    local realm = GetRealmName and GetRealmName() or ""
-    return name .. "-" .. realm
+    return name .. "-" .. (GetRealmName and GetRealmName() or "")
 end
 Alts.Key = Key
 
@@ -40,8 +47,15 @@ function Alts:Record()
         items[#items + 1] = { id = e.id, quests = e.quests }
     end
     local _, class = UnitClass("player")
+    local name, first = FullName()
+    -- saved by an older version under the first name only
+    local oldKey = first .. "-" .. (GetRealmName and GetRealmName() or "")
+    if oldKey ~= key then
+        Chars()[oldKey] = nil
+        Hidden()[oldKey] = nil
+    end
     Chars()[key] = {
-        name = UnitName("player"),
+        name = name,
         class = class,
         level = UnitLevel("player"),
         items = items,
