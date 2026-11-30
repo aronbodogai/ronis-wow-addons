@@ -1,6 +1,6 @@
 # Roni's ItemPedia
 
-## Unreleased
+## v0.8.0
 
 - **Bags** on the Boosts tab: your bags with their slots (and empty bag
   slots), the bigger bags you could buy with their price and the price per
