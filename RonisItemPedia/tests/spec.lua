@@ -618,6 +618,35 @@ return function(T)
         T.ok(Bo.Effect(stats.members[1], stats):find("All Stats", 1, true), "effect says all stats")
     end)
 
+    T.test("window fades while moving unless hovered, like the world map", function()
+        local S = T.Login({ class = "WARRIOR", level = 34 })
+        S.ns.Open("item:2589")
+        local f = S.env.RonisItemPediaFrame
+        local tick = function() for _ = 1, 10 do f._scripts.OnUpdate(f, 0.1) end end
+        tick()
+        T.eq(f:GetAlpha(), 1, "standing still: solid")
+        S.moving = true
+        tick()
+        T.ok(f:GetAlpha() < 0.5, "moving: faded, alpha " .. tostring(f:GetAlpha()))
+        f._mouseOver = true
+        tick()
+        T.eq(f:GetAlpha(), 1, "moving but hovered: solid")
+        f._mouseOver = false
+        tick()
+        T.ok(f:GetAlpha() < 0.5, "faded again")
+        -- hovering the filter panel beside the window counts too
+        S.Slash("/pedia", "browse")
+        local panel = S.ns.Browse.panel
+        T.ok(panel and panel:IsShown(), "filter panel shown")
+        panel._mouseOver = true
+        tick()
+        T.eq(f:GetAlpha(), 1, "hovering the filter panel: solid")
+        panel._mouseOver = false
+        S.moving = false
+        tick()
+        T.eq(f:GetAlpha(), 1, "stopped: solid again")
+    end)
+
     T.test("boosts: the Bags page with your bags, bigger ones, class and profession bags", function()
         local A = FakeAuctionator({ [4500] = 30000, [22250] = 8000 })
         local S = T.Login({ class = "HUNTER", level = 34, globals = { Auctionator = A },

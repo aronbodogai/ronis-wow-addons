@@ -1,5 +1,11 @@
 # Roni's ItemPedia
 
+## Unreleased
+
+- The window fades while you move, like the world map, so you can see
+  where you are going. Hover it (or the filter panel beside it) and it is
+  solid again; it turns solid when you stop.
+
 ## v0.8.0
 
 - **Bags** on the Boosts tab: your bags with their slots (and empty bag

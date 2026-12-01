@@ -842,6 +842,45 @@ local function MakeTab(parent, name, i)
     return t
 end
 
+---------------------------------------------------------------------------
+-- Like the world map: while you move and the mouse is not over the window
+-- (or one of its side panels), the window fades so you can see past it.
+-- Standing still or hovering it, it is solid again.
+---------------------------------------------------------------------------
+local FADED, FADE_SPEED = 0.35, 4 -- alpha while moving; alpha change per second
+-- Frames beside the window: hovering one keeps the window solid.
+local HOVER_FRAMES = { "RonisItemPediaBrowsePanel", "RonisItemPediaCharsPanel", "RonisItemPediaPopup" }
+
+local function PlayerMoving()
+    if IsPlayerMoving then return IsPlayerMoving() and true or false end
+    return (GetUnitSpeed and (GetUnitSpeed("player") or 0) > 0) or false
+end
+
+local function Hovered(f)
+    if f:IsMouseOver() then return true end
+    for _, name in ipairs(HOVER_FRAMES) do
+        local p = _G[name]
+        if p and p:IsShown() and p:IsMouseOver() then return true end
+    end
+    return false
+end
+
+function UI.FadeWhileMoving(f)
+    local alpha = 1
+    f:HookScript("OnUpdate", function(self, elapsed)
+        local target = (PlayerMoving() and not Hovered(self)) and FADED or 1
+        if alpha == target then return end
+        local step = (elapsed or 0) * FADE_SPEED
+        if alpha < target then alpha = math.min(target, alpha + step) else alpha = math.max(target, alpha - step) end
+        self:SetAlpha(alpha)
+    end)
+    f:HookScript("OnShow", function(self)
+        -- opening it while running: start solid, then fade
+        alpha = 1
+        self:SetAlpha(1)
+    end)
+end
+
 function UI:Create()
     if self.frame then return end
 
@@ -868,6 +907,7 @@ function UI:Create()
         if button == "Button4" then UI:Back() elseif button == "Button5" then UI:Forward() end
     end)
     f:SetScript("OnHide", function() GameTooltip:Hide() end)
+    UI.FadeWhileMoving(f)
 
     -- Title bar (drag handle) -------------------------------------------------
     local bar = CreateFrame("Frame", nil, f)
