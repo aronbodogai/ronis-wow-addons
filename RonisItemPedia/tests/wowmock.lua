@@ -201,7 +201,8 @@ function mock.NewSession(opts)
     function FrameMethods:SetClampedToScreen() end
     function FrameMethods:SetFrameStrata() end
     function FrameMethods:SetToplevel() end
-    function FrameMethods:SetFrameLevel() end
+    function FrameMethods:SetFrameLevel(l) self._level = l end
+    function FrameMethods:GetFrameLevel() return self._level or 1 end
     function FrameMethods:GetCenter() return 0, 0 end
     function FrameMethods:GetEffectiveScale() return 1 end
     function FrameMethods:EnableMouseWheel() end

@@ -903,10 +903,18 @@ function UI:Create()
     if pos then f:SetPoint(pos[1], UIParent, pos[1], pos[2], pos[3]) else f:SetPoint("CENTER") end
     f:Hide()
     tinsert(UISpecialFrames, "RonisItemPediaFrame") -- Escape closes it
-    f:SetScript("OnMouseUp", function(_, button)
+    -- Mouse buttons 4/5 go back and forward anywhere over the window. Rows,
+    -- icons and scroll frames take the click before the window would see it,
+    -- so listen to every mouse press while the window is open instead.
+    f:SetScript("OnEvent", function(self, event, button)
+        if event ~= "GLOBAL_MOUSE_DOWN" or not self:IsMouseOver() then return end
         if button == "Button4" then UI:Back() elseif button == "Button5" then UI:Forward() end
     end)
-    f:SetScript("OnHide", function() GameTooltip:Hide() end)
+    f:SetScript("OnShow", function(self) pcall(self.RegisterEvent, self, "GLOBAL_MOUSE_DOWN") end)
+    f:SetScript("OnHide", function(self)
+        pcall(self.UnregisterEvent, self, "GLOBAL_MOUSE_DOWN")
+        GameTooltip:Hide()
+    end)
     UI.FadeWhileMoving(f)
 
     -- Title bar (drag handle) -------------------------------------------------
@@ -938,6 +946,9 @@ function UI:Create()
     self.back = NavButton(f, "Prev")
     self.back:SetPoint("RIGHT", self.fwd, "LEFT", 0, 0)
     self.back:SetScript("OnClick", function() UI:Back() end)
+    -- the title bar (a drag handle that takes the mouse) spans the whole top;
+    -- keep the buttons above it so their clicks reach them
+    for _, b in ipairs({ close, self.fwd, self.back }) do b:SetFrameLevel(bar:GetFrameLevel() + 2) end
 
     -- Factorio-style grooved drag filler between the title and the buttons
     for i, off in ipairs({ -3, 3 }) do
