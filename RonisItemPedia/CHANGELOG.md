@@ -1,6 +1,6 @@
 # Roni's ItemPedia
 
-## Unreleased
+## v0.8.1
 
 - The window fades while you move, like the world map, so you can see
   where you are going. Hover it (or the filter panel beside it) and it is
