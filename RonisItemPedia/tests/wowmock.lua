@@ -61,6 +61,7 @@ function mock.NewSession(opts)
     -- Time, timers, events
     -------------------------------------------------------------------------
     env.GetTime = function() return S.now end
+    env.IsPlayerMoving = function() return S.moving or false end
     env.C_Timer = {
         After = function(sec, fn) S.timers[#S.timers + 1] = { due = S.now + sec, fn = fn } end,
         -- a 0 second ticker runs once a frame; a frame is 0.01 s here
@@ -163,6 +164,7 @@ function mock.NewSession(opts)
     function Region:GetParent() return self._parent end
     function Region:GetName() return self._name end
     function Region:SetAlpha(a) self._alpha = a end
+    function Region:GetAlpha() return self._alpha or 1 end
     function Region:IsMouseOver() return self._mouseOver or false end
 
     local FontStringMethods = {
@@ -199,7 +201,8 @@ function mock.NewSession(opts)
     function FrameMethods:SetClampedToScreen() end
     function FrameMethods:SetFrameStrata() end
     function FrameMethods:SetToplevel() end
-    function FrameMethods:SetFrameLevel() end
+    function FrameMethods:SetFrameLevel(l) self._level = l end
+    function FrameMethods:GetFrameLevel() return self._level or 1 end
     function FrameMethods:GetCenter() return 0, 0 end
     function FrameMethods:GetEffectiveScale() return 1 end
     function FrameMethods:EnableMouseWheel() end

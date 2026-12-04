@@ -618,6 +618,61 @@ return function(T)
         T.ok(Bo.Effect(stats.members[1], stats):find("All Stats", 1, true), "effect says all stats")
     end)
 
+    T.test("back and forward: buttons above the title bar, mouse buttons 4/5 anywhere", function()
+        local S = T.Login({ class = "WARRIOR", level = 34 })
+        local UI = S.ns.UI
+        S.ns.Open("item:2589")
+        S.ns.Open("item:2592")
+        local f = S.env.RonisItemPediaFrame
+        T.ok(UI.back:GetFrameLevel() > 1 and UI.fwd:GetFrameLevel() > 1, "nav buttons above the title bar")
+        UI.back._scripts.OnClick(UI.back)
+        T.eq(UI.stack[UI.pos], "item:2589", "back button")
+        UI.fwd._scripts.OnClick(UI.fwd)
+        T.eq(UI.stack[UI.pos], "item:2592", "forward button")
+        -- side buttons pressed over a row or icon (not the bare window)
+        S.Fire("GLOBAL_MOUSE_DOWN", "Button4")
+        T.eq(UI.stack[UI.pos], "item:2592", "mouse not over the window: nothing")
+        f._mouseOver = true
+        S.Fire("GLOBAL_MOUSE_DOWN", "Button4")
+        T.eq(UI.stack[UI.pos], "item:2589", "mouse button 4 goes back")
+        S.Fire("GLOBAL_MOUSE_DOWN", "Button5")
+        T.eq(UI.stack[UI.pos], "item:2592", "mouse button 5 goes forward")
+        S.Fire("GLOBAL_MOUSE_DOWN", "LeftButton")
+        T.eq(UI.stack[UI.pos], "item:2592", "left click does not navigate")
+        f:Hide()
+        S.Fire("GLOBAL_MOUSE_DOWN", "Button4")
+        T.eq(UI.stack[UI.pos], "item:2592", "closed window ignores the mouse")
+    end)
+
+    T.test("window fades while moving unless hovered, like the world map", function()
+        local S = T.Login({ class = "WARRIOR", level = 34 })
+        S.ns.Open("item:2589")
+        local f = S.env.RonisItemPediaFrame
+        local tick = function() for _ = 1, 10 do f._scripts.OnUpdate(f, 0.1) end end
+        tick()
+        T.eq(f:GetAlpha(), 1, "standing still: solid")
+        S.moving = true
+        tick()
+        T.ok(f:GetAlpha() < 0.5, "moving: faded, alpha " .. tostring(f:GetAlpha()))
+        f._mouseOver = true
+        tick()
+        T.eq(f:GetAlpha(), 1, "moving but hovered: solid")
+        f._mouseOver = false
+        tick()
+        T.ok(f:GetAlpha() < 0.5, "faded again")
+        -- hovering the filter panel beside the window counts too
+        S.Slash("/pedia", "browse")
+        local panel = S.ns.Browse.panel
+        T.ok(panel and panel:IsShown(), "filter panel shown")
+        panel._mouseOver = true
+        tick()
+        T.eq(f:GetAlpha(), 1, "hovering the filter panel: solid")
+        panel._mouseOver = false
+        S.moving = false
+        tick()
+        T.eq(f:GetAlpha(), 1, "stopped: solid again")
+    end)
+
     T.test("boosts: the Bags page with your bags, bigger ones, class and profession bags", function()
         local A = FakeAuctionator({ [4500] = 30000, [22250] = 8000 })
         local S = T.Login({ class = "HUNTER", level = 34, globals = { Auctionator = A },

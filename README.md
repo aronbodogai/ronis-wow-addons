@@ -90,6 +90,8 @@ A Factoriopedia-style item window.
     price, how many you own) and the full tooltip **Description**
 - Every icon is clickable; back/forward buttons (or mouse buttons 4/5) walk
   your browsing history. Shift-click an icon to link it in chat.
+- Like the world map, the window fades while you move unless the mouse is
+  over it or a panel beside it, and turns solid when you stop.
 
 Data sources:
 - Recipes: `Data/Recipes.lua`, generated from the WoW Forever client's own
