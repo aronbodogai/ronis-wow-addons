@@ -1,5 +1,59 @@
 # Roni's ItemPedia
 
+## Unreleased
+
+- Quest pages list the **Rewards** before the objectives: the reward items
+  (all of them, since Questie does not say which ones are a choice) and the
+  reputation the quest gives.
+- **Creature pages**: Alt + Left-Click a creature in the world or on its
+  unit frame (target, party, nameplates) to see what it drops and sells,
+  where it is, and the quests it starts and ends. Drop chances show on the
+  icons when Questie has them. The "Dropped by", "Sold by" and quest
+  giver rows on other pages open the creature too. The loot list comes
+  from QuestieDB, read once in the background on the first creature page.
+  - **Objective of**: the quests that ask you to kill it or bring
+    something it drops ("Kill", "Loot Murloc Eye"), with where you stand
+    with each quest.
+  - Drops come in three groups: **Quest items**, **Its own loot** (items
+    few creatures drop) and **Common loot** (dropped by more than 25
+    creatures: cloth, junk, world drops). The tooltip says which quest an
+    item is for and how many creatures drop it.
+- The Boosts plan replaces its "How it works" note with two lists that
+  follow the spending level:
+  - **Enchants and upgrades**: the best permanent enchant, armor kit or
+    scope for each slot, with its one-time cost. Budget keeps each one
+    cheap; Best value buys a point when it is worth the silver. Two-hand
+    enchants only when you hold a two-hander, shield and off-hand enchants
+    only when you hold one.
+  - **Potions**: the best potion made for your class (rage potions for
+    warriors, Thistle Tea for rogues), a combat potion for your spec, a
+    healing potion and, for mana users, a mana potion.
+- Scan boost prices also prices enchant scrolls, armor kits, enchanting
+  materials, your class potions and the explosives you can use.
+- **Explosives** on the Boosts tab: dynamite, bombs and grenades, mana
+  bombs, sapper charges, sheep and mines, and Flash Bomb, with their damage
+  ("340-460 Fire, a stun") and ranked by it. They share one 1 minute
+  cooldown, so you pick one; Goblin Sapper Charge also says its own 5
+  minute cooldown. Engineering explosives need your Engineering rank; the
+  SAF-T and EZ-Thro ones need none. Damage and cooldowns come from the
+  client data.
+- The Potions page also lists Dragonfire Potion (its fire damage and the
+  burn after it), Rage and Great Rage Potion (how much rage), and Dark Rune
+  and Thistle Tea, which have their own 2 minute cooldown apart from the
+  potions.
+- Item, recipe and enchant data updated to the current client (build
+  1.60.1.71309): the new items, and the recent food changes (Murloc Fin
+  Soup, Boiled Clams and the other clam dishes).
+- Rogue poisons are bind on pickup in this build, so they are no longer on
+  the auction house. Boosts still lists them for rogues and prices them by
+  their reagents ("in reagents"); Scan boost prices prices the reagents.
+- Fixed: the plan's class potion row could pick poisons, scrolls or gadgets.
+  It only shows rage and energy potions now.
+- Fixed: Bandages picked Linen Bandage whatever your First Aid, because
+  every bandage up to Heavy Mageweave has item level 1. Bandages now rank by
+  the First Aid they need, and the next one shows the rank that opens it
+  ("Skill 20", hover: "Next: at First Aid 20").
+
 ## v0.8.1
 
 - The window fades while you move, like the world map, so you can see

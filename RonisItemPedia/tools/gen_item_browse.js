@@ -14,7 +14,7 @@
 //   ItemArmorQuality, ItemArmorShield, ItemArmorTotal, ArmorLocation,
 //   ItemDamageOneHand, ItemDamageOneHandCaster, ItemDamageTwoHand,
 //   ItemDamageTwoHandCaster, ItemDamageRanged, ItemDamageThrown,
-//   ItemDamageWand, ItemDamageAmmo.
+//   ItemDamageWand, ItemDamageAmmo, SpellCategories, SpellCooldowns.
 "use strict";
 const fs = require("fs");
 const path = require("path");
@@ -122,6 +122,56 @@ function durationOf(spell, depth = 0) {
     if (t > 0) best = Math.max(best, durationOf(t, depth + 1));
   }
   return best;
+}
+
+// --- what a Use: does besides stats: cooldown lock, damage, power ------------
+// SpellMisc.SchoolMask -> school bit; SpellCategories / SpellCooldowns for
+// spells whose item effect names no category (the new Forever potions).
+const spellSchool = new Map(load("SpellMisc").map(r => [num(r.SpellID), num(r.SchoolMask)]));
+const spellCategory = new Map(load("SpellCategories").map(r => [num(r.SpellID), num(r.Category)]));
+const spellCooldown = new Map(load("SpellCooldowns").map(r => [num(r.SpellID), r]));
+// tags (keep in sync with Boosts.lua USE_TAG)
+const UTAG = { STUN: 1, SELF_DAMAGE: 2, MANA_BURN: 4, SUMMON: 8, FEAR: 16 };
+// Damage, damage over time, power gained and tags of a Use: spell. Follows
+// triggered and missile spells one level (Caustic Smog Potion).
+function useEffectOf(spell, depth = 0, out = { dmin: 0, dmax: 0, dot: 0, school: 0, ptype: -1, pmin: 0, pmax: 0, tags: 0 }) {
+  for (const e of spellEffects.get(spell) || []) {
+    const effect = num(e.Effect), aura = num(e.EffectAura), misc = num(e.EffectMiscValue_0);
+    const base = num(e.EffectBasePointsF), vari = num(e.Variance);
+    const self = num(e.ImplicitTarget_0) === 1;
+    const trigger = num(e.EffectTriggerSpell);
+    const lo = Math.round(base * (1 - vari / 2)), hi = Math.round(base * (1 + vari / 2));
+    if (trigger && depth < 1 && (effect === 32 || effect === 64 || effect === 148)) useEffectOf(trigger, depth + 1, out);
+    if (effect === 2) { // school damage
+      if (self) out.tags |= UTAG.SELF_DAMAGE;
+      else if (!out.dmax) { out.dmin = lo; out.dmax = hi; out.school = spellSchool.get(spell) || 1; }
+    } else if (effect === 30) { // energize: mana 0, rage 1, energy 3
+      if (out.ptype < 0) { out.ptype = misc; out.pmin = misc === 1 ? Math.round(lo / 10) : lo; out.pmax = misc === 1 ? Math.round(hi / 10) : hi; }
+    } else if (effect === 62) { // power burn (Arcane Bomb)
+      out.tags |= UTAG.MANA_BURN;
+      if (!out.dmax) { out.dmin = lo; out.dmax = hi; out.school = spellSchool.get(spell) || 64; }
+    } else if (effect === 28 || effect === 41 || effect === 42 || effect === 50) {
+      out.tags |= UTAG.SUMMON;
+    } else if (effect === 6 || effect === 35 || effect === 65) {
+      if (aura === 12) out.tags |= UTAG.STUN;
+      if (aura === 7) out.tags |= UTAG.FEAR;
+      if (aura === 3 && !self) { // periodic damage: the total
+        const period = num(e.EffectAuraPeriod), dur = durations.get(spellDurIndex.get(spell)) || 0;
+        out.dot += period > 0 ? base * Math.floor(dur / period) : 0;
+        if (!out.school) out.school = spellSchool.get(spell) || 1;
+      }
+    }
+  }
+  return out;
+}
+// { cat, catSec, ownSec } of a Use: item effect
+function lockOf(e) {
+  const spell = num(e.SpellID);
+  let cat = num(e.SpellCategoryID), catMs = num(e.CategoryCoolDownMSec), ownMs = num(e.CoolDownMSec);
+  const cd = spellCooldown.get(spell);
+  if (cat <= 0) { cat = spellCategory.get(spell) || 0; catMs = cd ? num(cd.CategoryRecoveryTime) : 0; }
+  if (ownMs <= 0) ownMs = cd ? num(cd.RecoveryTime) : 0;
+  return { cat: Math.max(cat, 0), catSec: Math.max(Math.round(catMs / 1000), 0), ownSec: Math.max(Math.round(ownMs / 1000), 0) };
 }
 const rpp = byKey(load("RandPropPoints"));
 // Forever splits some professions into tiers ("First Aid" 2942 under 129):
@@ -398,12 +448,14 @@ for (const s of sparse) {
   // spells: use, equip, chance on hit, learn
   const consumable = cls === 0;
   let dur = 0;
+  let use = null; // first Use: effect of consumables, trade goods and misc items
   for (const x of itemXEffect.get(id) || []) {
     const e = itemEffects.get(num(x.ItemEffectID));
     if (!e) continue;
     const trig = num(e.TriggerType), spell = num(e.SpellID);
     if (trig === 0 || trig === 5) {
       flags |= F.USE;
+      if (!use && [0, 7, 15].includes(cls)) use = { ...lockOf(e), ...useEffectOf(spell) };
       util |= utilityOf(spell);
       if (consumable) dur = Math.max(dur, durationOf(spell));
       const ench = enchantSpell(spell);
@@ -461,7 +513,7 @@ for (const s of sparse) {
   const statList = [];
   for (const [st, v] of [...stats].sort((a, b) => a[0] - b[0])) if (v) statList.push(st, v);
   records.push({ id, fields: [id, cls, sub, inv, ilvl, req, flags, v1, v2, v3, v4], stats: statList, req: reqT,
-    buy: num(s.BuyPrice), buyCount: num(s.VendorStackCount), dur: Math.round(dur / 1000) });
+    buy: num(s.BuyPrice), buyCount: num(s.VendorStackCount), dur: Math.round(dur / 1000), use });
 }
 records.sort((a, b) => a.id - b.id);
 
@@ -526,6 +578,20 @@ res.push("function ns.LoadBuyPrices() return {");
 const buyRows = records.filter(r => r.buy > 0);
 for (let i = 0; i < buyRows.length; i += 12) res.push(buyRows.slice(i, i + 12).map(r => r.id + "," + r.buy).join(",") + ",");
 res.push("}, {" + buyRows.filter(r => r.buyCount > 1).map(r => `[${r.id}]=${r.buyCount}`).join(",") + "} end");
+res.push("");
+res.push("-- What a Use: does besides stats, for consumables, trade goods and misc");
+res.push("-- items: { [itemID] = { category, categorySeconds, ownSeconds, damageMin,");
+res.push("--   damageMax, damageOverTime, schoolMask, powerType (-1 none, 0 mana,");
+res.push("--   1 rage, 3 energy), powerMin, powerMax, tags } }. Items that share a");
+res.push("-- category share its cooldown (24: explosives, 4: potions). tags: 1 stun,");
+res.push("-- 2 damages you too, 4 burns mana, 8 summons, 16 fear.");
+res.push("function ns.LoadUseEffects() return {");
+const useRows = records.filter(r => r.use && (r.use.cat > 0 || r.use.dmax || r.use.dot || r.use.ptype >= 0 || r.use.tags));
+for (const r of useRows) {
+  const u = r.use;
+  res.push(`[${r.id}]=` + luaList(trim([u.cat, u.catSec, u.ownSec, u.dmin, u.dmax, u.dot, u.school, u.ptype, u.pmin, u.pmax, u.tags])) + ",");
+}
+res.push("} end");
 res.push("");
 res.push("-- Skill lines the client may report instead of their profession: { [child] = parent }");
 res.push("ns.SKILL_PARENT = {" + [...usedParents].sort((a, b) => a[0] - b[0]).map(([c, p]) => `[${c}]=${p}`).join(",") + "}");

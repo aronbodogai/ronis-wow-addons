@@ -44,7 +44,7 @@ function ns.Normalize(ref)
     if type(ref) == "number" then return "item:" .. ref end
     if type(ref) ~= "string" then return nil end
     if ref:find("|Hitem:") or ref:find("^item:") or ref:find("^spell:%d+$") or ref:find("^quest:%d+$")
-        or ref:find("^boosts:%a*$") or ref == "quests:" then return ref end
+        or ref:find("^npc:%d+$") or ref:find("^boosts:%a*$") or ref == "quests:" then return ref end
     local n = tonumber(ref)
     if n then return "item:" .. n end
     local _, link = ns.GetItemInfo(ref) -- by name; only works for cached items
@@ -63,6 +63,8 @@ function ns.LinkKey(link)
     if spell then return "s" .. spell end
     local quest = type(link) == "string" and link:match("^quest:(%d+)")
     if quest then return "q" .. quest end
+    local npc = type(link) == "string" and link:match("^npc:(%d+)")
+    if npc then return "n" .. npc end
     return ns.ItemID(link)
 end
 
@@ -270,6 +272,42 @@ local function QuestOfFrame(f)
     end
 end
 
+function ns.TryOpenNpc(npcID)
+    if type(npcID) ~= "number" or npcID <= 0 then return end
+    local now = GetTime()
+    if lastID == "n" .. npcID and now - lastTime < 0.4 then return end
+    lastID, lastTime = "n" .. npcID, now
+    ns.Open("npc:" .. npcID)
+end
+
+-- The unit of a frame under the mouse: unit frames (target, party, nameplates)
+-- carry it as .unit or a "unit" attribute; the 3D world means "mouseover".
+local function UnitOfFrame(f)
+    for _ = 1, 3 do
+        if type(f) ~= "table" then return nil end
+        if f == WorldFrame then return "mouseover" end
+        if type(f.unit) == "string" then return f.unit end
+        if f.GetAttribute then
+            local ok, u = pcall(f.GetAttribute, f, "unit")
+            if ok and type(u) == "string" then return u end
+        end
+        f = f.GetParent and f:GetParent()
+    end
+end
+
+function ns.NpcUnderMouse()
+    local foci = GetMouseFoci and GetMouseFoci()
+    for _, f in ipairs(type(foci) == "table" and foci or {}) do
+        local unit = UnitOfFrame(f)
+        if unit then
+            local npc, hidden = ns.NpcIDOfUnit(unit)
+            if npc or hidden then return npc, hidden end
+        end
+    end
+end
+
+local hiddenSaid -- when we last said a creature is hidden
+
 function ns.QuestUnderMouse()
     local foci = GetMouseFoci and GetMouseFoci()
     for _, f in ipairs(type(foci) == "table" and foci or {}) do
@@ -330,7 +368,19 @@ f:SetScript("OnEvent", function(_, event, arg1)
         end
         -- no item: a quest log row or a line of Questie's tracker
         local quest = ns.QuestUnderMouse()
-        if quest then ns.TryOpenQuest(quest) end
+        if quest then
+            ns.TryOpenQuest(quest)
+            return
+        end
+        -- a creature in the world or on a unit frame (target, party,
+        -- nameplates): its page with what it drops and sells
+        local npc, hidden = ns.NpcUnderMouse()
+        if npc then
+            ns.TryOpenNpc(npc)
+        elseif hidden and (not hiddenSaid or GetTime() - hiddenSaid > 5) then
+            hiddenSaid = GetTime()
+            ns.Print("the game hides which creature that is right now (often in combat). Try again out of combat.")
+        end
     elseif event == "GET_ITEM_INFO_RECEIVED" then
         if ns.UI and ns.UI.OnItemInfo then ns.UI:OnItemInfo(arg1) end
     elseif event == "BAG_UPDATE_DELAYED" then
@@ -399,7 +449,7 @@ local function BuildHubPage(page)
     local H = RonisHub
     local w = page:GetWidth()
     local y = 4
-    local intro = H:Label(page, "Alt + Left-Click any item to open it. /pedia <name> looks an item up, "
+    local intro = H:Label(page, "Alt + Left-Click any item to open it, or a creature for its loot. /pedia <name> looks an item up, "
         .. "/pedia browse opens the item browser, /pedia boosts what to use at your level, "
         .. "/pedia quest <name> finds quests.", "GameFontHighlight", w)
     intro:SetPoint("TOPLEFT", page, "TOPLEFT", 4, -y)

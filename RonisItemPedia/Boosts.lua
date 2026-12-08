@@ -88,6 +88,7 @@ local GROUPS = {
     { key = "scroll",  label = "Scrolls" },
     { key = "food",    label = "Buff food" },
     { key = "potion",  label = "Potions" },
+    { key = "explosive", label = "Explosives" },
     { key = "restore", label = "Healing and mana" },
     { key = "util",    label = "Utility" },
 }
@@ -198,6 +199,127 @@ local function SlotText(mask)
     return table.concat(parts, ", ")
 end
 
+-- What a Use: does besides stats (Data/ItemBrowse.lua LoadUseEffects):
+-- { category, categorySeconds, ownSeconds, damageMin, damageMax,
+--   damageOverTime, schoolMask, powerType, powerMin, powerMax, tags }.
+-- Items in one category share its cooldown: 24 the explosives, 1153 runes
+-- and Thistle Tea (apart from the potions), 4 the potions.
+local CAT_EXPLOSIVE, CAT_RUNE = 24, 1153
+local TAG = { STUN = 1, SELF = 2, BURN = 4, SUMMON = 8, FEAR = 16 }
+local SCHOOL = { [1] = "Physical", [2] = "Holy", [4] = "Fire", [8] = "Nature", [16] = "Frost", [32] = "Shadow",
+    [64] = "Arcane" }
+local POWER = { [0] = "mana", [1] = "rage", [3] = "energy" }
+-- families of the explosives, by what they do
+local USE_LABEL = {
+    ["x:dmg"] = "Dynamite", ["x:stun"] = "Bombs and grenades", ["x:burn"] = "Mana bombs",
+    ["x:self"] = "Sapper charges", ["x:summon"] = "Sheep and mines", ["x:fear"] = "Scare bombs",
+    ["r:mana"] = "Mana runes", ["r:energy"] = "Energy drinks", ["p:rage"] = "Rage potions",
+    ["p:energy"] = "Energy potions", ["p:dmg"] = "Damage potions",
+}
+
+local useData
+local function UseOf(id)
+    if not useData then useData = ns.LoadUseEffects and ns.LoadUseEffects() or {} end
+    return useData[id]
+end
+Bo.UseOf = UseOf
+
+local function Num(n)
+    return tostring(math.floor(n + 0.5))
+end
+
+local function Seconds(s)
+    if s >= 60 and s % 60 == 0 then return math.floor(s / 60) .. " min" end
+    return s .. " sec"
+end
+Bo.Seconds = Seconds
+
+-- "340-460 Fire and a stun; own 5 min cooldown"
+local function UseText(u)
+    if not u then return "" end
+    local parts = {}
+    local school = SCHOOL[u[7] or 0] or "magic"
+    if Has(u[11] or 0, TAG.BURN) then
+        parts[#parts + 1] = "burns " .. Num(u[4]) .. "-" .. Num(u[5]) .. " mana"
+    elseif (u[5] or 0) > 0 then
+        parts[#parts + 1] = (u[4] == u[5] and Num(u[5]) or (Num(u[4]) .. "-" .. Num(u[5]))) .. " " .. school
+    end
+    if (u[6] or 0) > 0 then parts[#parts + 1] = "+" .. Num(u[6]) .. " " .. school .. " over time" end
+    if (u[8] or -1) >= 0 and (u[10] or 0) > 0 then
+        parts[#parts + 1] = (u[9] == u[10] and Num(u[10]) or (Num(u[9]) .. "-" .. Num(u[10]))) .. " " .. (POWER[u[8]] or "power")
+    end
+    local tags = u[11] or 0
+    if Has(tags, TAG.STUN) then parts[#parts + 1] = "a stun" end
+    if Has(tags, TAG.SELF) then parts[#parts + 1] = "hurts you too" end
+    if Has(tags, TAG.SUMMON) then parts[#parts + 1] = "places a device" end
+    if Has(tags, TAG.FEAR) then parts[#parts + 1] = "enemies flee" end
+    local text = table.concat(parts, ", ")
+    if (u[3] or 0) > (u[2] or 0) then text = text .. "; own " .. Seconds(u[3]) .. " cooldown" end
+    return text
+end
+Bo.UseText = UseText
+
+-- Family key and group of an item by its Use: data. Explosives and runes go
+-- by their category whatever else they do; rage, energy and damage potions
+-- only when nothing else places them (`late`).
+local function UseFamily(r, late)
+    local u = UseOf(r[ID])
+    if not u then return nil end
+    local cat, tags = u[1] or 0, u[11] or 0
+    if cat == CAT_EXPLOSIVE then
+        -- the Explosives subclass, and devices that deal damage (Portable Bronze
+        -- Mortar); scrolls, Magic Dust and alarms share the lock but are no bombs
+        if r[CLASS] ~= 0 or not (r[SUB] == 0 or (r[SUB] == 14 and (u[5] or 0) > 0)) then return nil end
+        local k = Has(tags, TAG.BURN) and "burn" or Has(tags, TAG.SELF) and "self"
+            or Has(tags, TAG.STUN) and "stun" or (u[5] or 0) > 0 and "dmg"
+            or Has(tags, TAG.SUMMON) and "summon" or Has(tags, TAG.FEAR) and "fear"
+        if k then return "x:" .. k, "explosive" end
+        return nil
+    end
+    if cat == CAT_RUNE then
+        if u[8] == 0 and (u[10] or 0) > 0 then return "r:mana", "potion" end
+        if u[8] == 3 then return "r:energy", "potion" end
+        return nil
+    end
+    if late and r[CLASS] == 0 then
+        if u[8] == 1 then return "p:rage", "potion" end
+        if u[8] == 3 then return "p:energy", "potion" end
+        if (u[5] or 0) > 0 or (u[6] or 0) > 0 then return "p:dmg", "potion" end
+    end
+end
+
+-- strength of an item by its Use: data (damage, power), else nil
+local function UseStrength(r)
+    local u = UseOf(r[ID])
+    if not u then return nil end
+    local s = ((u[4] or 0) + (u[5] or 0)) / 2 + (u[6] or 0) + ((u[9] or 0) + (u[10] or 0)) / 2
+    return s > 0 and s or nil
+end
+
+-- Made for and by one class, and bound to who made it: rogue poisons are
+-- bind on pickup since build 71309. Not on the auction house, but the
+-- rogue makes them, so they stay in Boosts and cost their reagents.
+local function SelfMade(id, r)
+    local req = r and r[FD.REQUIRES]
+    return ns.madeBy[id] ~= nil and type(req) == "table" and (req[1] or 0) > 0
+end
+Bo.SelfMade = SelfMade
+
+-- What the reagents of one recipe cost, per item made. Second value:
+-- false when some reagent has no price (the cost is then a minimum).
+local function ReagentCost(idx)
+    local rc = idx and ns.Recipe(idx)
+    if not rc then return nil, false end
+    local total, complete = 0, true
+    for _, rg in ipairs(rc.reagents) do
+        local p = B.Price({ rg[1] })
+        if p then total = total + p * rg[2] else complete = false end
+    end
+    if total == 0 then return nil, false end
+    return math.floor(total / math.max(1, rc.min or 1) + 0.5), complete
+end
+Bo.ReagentCost = ReagentCost
+
 -- Family key, kind, group, main stat and (restores) what it restores.
 local function Classify(r)
     local flags = N(r, FLAGS)
@@ -210,9 +332,13 @@ local function Classify(r)
     local util = Has(flags, F.UTILITY) and N(r, V3) or 0
     if class == 2 or (class == 4 and util == 0) then return nil end -- gear: only gadgets (Parachute Cloak)
     local name = ns.ItemMeta(id)
-    if not name or not ns.IsTradable(id) then return nil end -- only what can be bought
+    -- only what can be bought, or what the class makes itself (poisons)
+    if not name or not (ns.IsTradable(id) or SelfMade(id, r)) then return nil end
     -- test items, and conjured ones (mages make them; no auction house)
     if name:find("%f[%w]Test%f[%W]") or name:find("^Conjured ") then return nil end
+    -- explosives and runes by their shared cooldown (the client's category)
+    local useKey, useGroup = UseFamily(r)
+    if useKey then return useKey, "use", useGroup end
     if Has(flags, F.ENCHANT) or Has(flags, F.TEMP_ENCHANT) then
         local stat = MainStat(r)
         local slots = N(r, V1)
@@ -243,6 +369,9 @@ local function Classify(r)
         local hm = (Has(flags, F.HEALS) and 1 or 0) + (Has(flags, F.MANA) and 2 or 0)
         if hm > 0 and RESTORE[sub][hm] then return "r:" .. sub .. ":" .. hm, "restore", "restore", nil, hm end
     end
+    -- rage, energy and damage potions: their Use: data
+    useKey, useGroup = UseFamily(r, true)
+    if useKey then return useKey, "use", useGroup end
 end
 
 -- Longest run of words most names share ("Light Armor Kit", "Heavy Armor
@@ -281,6 +410,7 @@ local function Label(fam)
         if fam.stat then return SlotText(fam.slots) .. " - " .. STAT_NAME[fam.stat] end
         return (B:Name(fam.members[1]):gsub("^Enchant ", ""))
     end
+    if fam.kind == "use" then return USE_LABEL[fam.key] or fam.key end
     if fam.kind == "restore" then return RESTORE[fam.sub][fam.hm] end
     if fam.kind == "util" then
         return UtilText(fam.util) .. " " .. ((fam.cls == 0 and UTIL_NOUN[fam.sub]) or "items")
@@ -309,6 +439,10 @@ function Bo:Families()
                     util = kind == "util" and N(r, V3) or nil, cls = r[CLASS],
                 }
                 fam.ranged = Has(fam.slots, 4096) and not Has(fam.slots, 512) and not Has(fam.slots, 1024)
+                if kind == "use" then
+                    local p = key:sub(1, 1)
+                    fam.ex = p == "x" and "explosive" or p == "r" and "rune" or "potion"
+                end
                 byKey[key] = fam
                 fams[#fams + 1] = fam
             end
@@ -319,9 +453,14 @@ function Bo:Families()
                 for i = 1, #list, 2 do fam.stats[list[i]] = true end
             end
             -- utility: by speed when it has one (copies of Swiftness Potion
-            -- tie, the cheapest wins), else by item level
+            -- tie, the cheapest wins), else by item level. Bandages go by the
+            -- First Aid rank they need first: Linen to Heavy Mageweave all
+            -- have item level 1.
             local speed = kind == "util" and StatOf(r, 201) or 0
-            fam.strength[r] = stat and StatOf(r, stat) or (speed > 0 and speed) or N(r, ILVL)
+            local req = kind == "restore" and r[SUB] == 7 and r[FD.REQUIRES]
+            local rank = type(req) == "table" and (req[3] or 0) > 0 and (req[4] or 0) or 0
+            fam.strength[r] = stat and StatOf(r, stat) or (kind == "use" and UseStrength(r)) or (speed > 0 and speed)
+                or (rank * 1000 + N(r, ILVL))
             if r.spell then bySpell[r[ID]] = fam else byItem[r[ID]] = fam end
         end
     end
@@ -414,6 +553,7 @@ end
 -- Does this kind of boost help the class at all?
 local function Relevant(fam, cls)
     if fam.kind == "util" then return true end -- everyone falls, swims and gets poisoned
+    if fam.kind == "use" then return fam.key ~= "r:mana" or MANA_USER[cls] or false end
     if fam.kind == "restore" then return fam.hm ~= 2 or MANA_USER[cls] or false end
     if not WeaponsOK(fam, cls) then return false end
     local stats = CLASS_STATS[cls] or {}
@@ -435,8 +575,18 @@ Bo.Relevant = Relevant
 -- character level (the skill cap while levelling) is "your level".
 local function SkillCap(level) return math.max(50, level * 5) end
 
+-- Planning ahead (another class or level), a profession rank stands in
+-- for a level like the formulas: Dense Dynamite (Engineering 250) is not
+-- for a level 20. The character's own items go by its real rank.
+local function ProfLevel(r)
+    local req = r[FD.REQUIRES]
+    local rank = type(req) == "table" and (req[3] or 0) > 0 and (req[4] or 0) or 0
+    return rank > 50 and math.ceil(rank / 5) or 0
+end
+
 local function LevelOK(r, ctx)
     if r.spell then return B.SkillReq(r) <= SkillCap(ctx.level) end
+    if ctx.p.anySkill and ProfLevel(r) > ctx.level then return false end
     return N(r, REQ) <= ctx.level
 end
 Bo.LevelOK = LevelOK
@@ -444,7 +594,7 @@ Bo.LevelOK = LevelOK
 -- The level a member becomes usable at
 local function UnlockLevel(r)
     if r.spell then return math.ceil(B.SkillReq(r) / 5) end
-    return N(r, REQ)
+    return math.max(N(r, REQ), ProfLevel(r))
 end
 Bo.UnlockLevel = UnlockLevel
 
@@ -457,7 +607,11 @@ Bo.UsableBy = UsableBy
 -- Auction price in copper; formulas cost their reagents. Second value:
 -- false when some reagent has no price (the cost is then a minimum).
 function Bo:Cost(r)
-    if not r.spell then return B.Price(r), true end
+    if not r.spell then
+        local p = B.Price(r)
+        if not p and SelfMade(r[ID], r) then return ReagentCost(ns.madeBy[r[ID]][1]) end
+        return p, true
+    end
     local idx = ns.bySpell[r[ID]]
     local rc = idx and ns.Recipe(idx)
     if not rc then return nil, false end
@@ -479,24 +633,53 @@ local function Cheapest(list)
     return best
 end
 
--- Best usable member, weaker ones (cheapest of each strength), next one.
+local SKILL_LABEL = {}
+for name, line in pairs(B.PROF_LINES or {}) do SKILL_LABEL[line] = name end
+
+-- The profession rank that alone keeps the character from using r
+-- (bandages need First Aid): skill line and rank, or nil.
+local function SkillNeed(r, ctx)
+    if r.spell or ctx.p.anySkill then return nil end
+    local req = r[FD.REQUIRES]
+    if type(req) ~= "table" or (req[3] or 0) == 0 then return nil end
+    ctx.p.anySkill = true
+    local ok = B.Usable(r, ctx.p)
+    ctx.p.anySkill = nil
+    if ok then return req[3], math.max(1, req[4] or 0) end
+end
+
+-- "First Aid 20" for a member held back by a profession rank
+function Bo:SkillText(r)
+    local req = r[FD.REQUIRES]
+    if type(req) ~= "table" or (req[3] or 0) == 0 then return nil end
+    return (SKILL_LABEL[req[3]] or "Skill") .. " " .. math.max(1, req[4] or 0)
+end
+
+-- Best usable member, weaker ones (cheapest of each strength), next one:
+-- the next level up or, when a profession rank holds the stronger ones
+-- back, the one the lowest rank opens (nextBySkill is then true).
 function Bo:Pick(fam, ctx)
-    local tiers, order, nextUp = {}, {}, nil
+    local tiers, order, nextUp, bySkill, skillRank = {}, {}, nil, false, nil
     for _, r in ipairs(fam.members) do
         if UsableBy(r, ctx) then
             if LevelOK(r, ctx) then
                 local s = fam.strength[r]
                 if not tiers[s] then tiers[s] = {}; order[#order + 1] = s end
                 tiers[s][#tiers[s] + 1] = r
-            elseif #order == 0 and (not nextUp or UnlockLevel(r) < UnlockLevel(nextUp)) then
+            elseif #order == 0 and not bySkill and (not nextUp or UnlockLevel(r) < UnlockLevel(nextUp)) then
                 nextUp = r -- stronger than anything usable now, soonest first
+            end
+        elseif #order == 0 and LevelOK(r, ctx) then
+            local _, rank = SkillNeed(r, ctx)
+            if rank and (not skillRank or rank < skillRank) then
+                nextUp, bySkill, skillRank = r, true, rank
             end
         end
     end
-    if #order == 0 then return nil, {}, nextUp end
+    if #order == 0 then return nil, {}, nextUp, bySkill end
     local alts = {}
     for i = 2, #order do alts[#alts + 1] = Cheapest(tiers[order[i]]) end
-    return Cheapest(tiers[order[1]]), alts, nextUp
+    return Cheapest(tiers[order[1]]), alts, nextUp, bySkill
 end
 
 local function MatchesText(fam, text)
@@ -520,13 +703,13 @@ local function State()
 end
 Bo.State = State
 
--- { fam, best, alts, nextUp } for every family that suits the class.
+-- { fam, best, alts, nextUp, nextBySkill } for every family that suits the class.
 function Bo:Picks(ctx)
     local out = {}
     for _, fam in ipairs(self:Families()) do
         if Relevant(fam, ctx.class) and MatchesText(fam, ctx.text) then
-            local best, alts, nextUp = self:Pick(fam, ctx)
-            if best then out[#out + 1] = { fam = fam, best = best, alts = alts, nextUp = nextUp } end
+            local best, alts, nextUp, bySkill = self:Pick(fam, ctx)
+            if best then out[#out + 1] = { fam = fam, best = best, alts = alts, nextUp = nextUp, nextBySkill = bySkill } end
         end
     end
     return out
@@ -564,6 +747,8 @@ AddEx("scroll",  "Scrolls", "these stack", "different ones stack")
 AddEx("food",    "Well Fed food", "pick one", "one at a time")
 AddEx("potion",  "Potions", "pick one", "shared cooldown")
 AddEx("upotion", "Utility potions", "potion cooldown", "share the cooldown with the potions above")
+AddEx("rune",    "Runes and Thistle Tea", "own cooldown", "own cooldown, apart from the potions")
+AddEx("explosive", "Explosives", "pick one", "shared cooldown")
 AddEx("util",    "Utility", "these stack", "elixirs and gadgets; different ones stack")
 AddEx("bandage", "Bandages", "", "")
 AddEx("eat",     "Food and drink", "", "")
@@ -576,6 +761,7 @@ local UTIL_EX = { [1] = "upotion", [3] = "flask", [5] = "food" } -- speed food i
 
 -- The groups a family belongs to (armor kits: chest, hands, legs and feet)
 local function ExGroups(fam)
+    if fam.kind == "use" then return { fam.ex } end
     if fam.kind == "buff" then return { BUFF_EX[fam.sub] or "other" } end
     if fam.kind == "restore" then return { RESTORE_EX[fam.sub] or "other" } end
     if fam.kind == "util" then return { (fam.cls == 0 and UTIL_EX[fam.sub]) or "util" } end
@@ -609,6 +795,12 @@ function Bo:Grouped(picks)
                 if a.fam.label ~= b.fam.label then return a.fam.label < b.fam.label end
                 return a.fam.key < b.fam.key
             end)
+            -- the cooldown from the client data ("shared 1 min cooldown")
+            local u = (ex.key == "explosive" or ex.key == "rune") and UseOf(rows[1].best[ID])
+            if u and (u[2] or 0) > 0 then
+                ex.long = ex.key == "explosive" and ("shared " .. Seconds(u[2]) .. " cooldown")
+                    or (Seconds(u[2]) .. " cooldown, apart from the potions")
+            end
             out[#out + 1] = { ex = ex, rows = rows }
         end
     end
@@ -625,7 +817,8 @@ local VIEWS = {
     { key = "elixir",  label = "Elixirs and flasks", groups = { "flask", "elixir" } },
     { key = "scroll",  label = "Scrolls",            groups = { "scroll" } },
     { key = "food",    label = "Food",               groups = { "food", "eat" } },
-    { key = "potion",  label = "Potions",            groups = { "potion", "upotion" } },
+    { key = "potion",  label = "Potions",            groups = { "potion", "upotion", "rune" } },
+    { key = "explosive", label = "Explosives",       groups = { "explosive" } },
     { key = "utility", label = "Utility",            groups = { "util" } },
     { key = "bandage", label = "Bandages",           groups = { "bandage" } },
     { key = "other",   label = "Other",              groups = { "other" } },
@@ -672,6 +865,7 @@ Bo.ShortCoin = ShortCoin
 
 -- "+24 Armor, +3 Stamina": the family's stat first
 local function Effect(r, fam)
+    if fam.kind == "use" then return UseText(UseOf(r[ID])) end
     local list, parts = r[STATS], {}
     if type(list) ~= "table" then return "" end
     local function add(s, v)
@@ -754,10 +948,14 @@ local function DrawView(ui, ctx, view, y)
             for _, e in ipairs(right) do
                 local a = s:Slot(ALT_SLOT)
                 a:SetPoint("TOPLEFT", x, -cy)
-                SetRecordSlot(a, e.r, e.next and ("Next: at level " .. UnlockLevel(e.r)) or ("Weaker: " .. fam.label))
+                -- next by profession rank: "Next: at First Aid 20", labeled "Skill 20"
+                local skill = e.next and pk.nextBySkill and Bo:SkillText(e.r)
+                SetRecordSlot(a, e.r, skill and ("Next: at " .. skill)
+                    or e.next and ("Next: at level " .. UnlockLevel(e.r)) or ("Weaker: " .. fam.label))
                 local lbl = s:Text("GameFontHighlightSmall")
                 lbl:SetPoint("TOP", a, "BOTTOM", 0, -1)
-                lbl:SetText(e.next and ("|cffff8040Lv " .. UnlockLevel(e.r) .. "|r") or CostText(e.r))
+                lbl:SetText(skill and ("|cffff8040Skill " .. skill:match("%d+$") .. "|r")
+                    or e.next and ("|cffff8040Lv " .. UnlockLevel(e.r) .. "|r") or CostText(e.r))
                 x = x + ALT_SLOT + 6
             end
             local title = s:Text("GameFontNormalSmall")

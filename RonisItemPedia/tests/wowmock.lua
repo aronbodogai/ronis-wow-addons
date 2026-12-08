@@ -328,6 +328,7 @@ function mock.NewSession(opts)
     end
 
     env.UIParent = env.CreateFrame("Frame", "UIParent")
+    env.WorldFrame = env.CreateFrame("Frame", "WorldFrame")
     env.UISpecialFrames = {}
     env.Minimap = env.CreateFrame("Frame", "Minimap", env.UIParent)
     env.GetCursorPosition = function() return 0, 0 end
@@ -369,6 +370,15 @@ function mock.NewSession(opts)
     env.UnitName = function() return "Tester", "Mock" end
     env.GetRealmName = function() return "Mock" end
     env.UnitFactionGroup = function() return "Alliance", "Alliance" end
+    -- other units: S.units[unit] = { guid = "Creature-0-1-2-3-<npcID>-<spawn>", player = bool }
+    S.units = {}
+    env.UnitExists = function(u) return S.units[u] ~= nil end
+    env.UnitGUID = function(u) return S.units[u] and S.units[u].guid end
+    env.UnitIsPlayer = function(u) return S.units[u] and S.units[u].player or false end
+    env.UnitCreatureID = function(u) return S.units[u] and S.units[u].creatureID end
+    -- a value the client hides from addons: indexing it errors like the real one
+    S.SECRET = setmetatable({}, { __index = function() error("attempt to index a secret string value") end })
+    env.issecretvalue = function(v) return v == S.SECRET end
     local profs = opts.profs or {}
     env.GetProfessions = function()
         return profs[1] and 1 or nil, profs[2] and 2 or nil, nil, nil, nil, nil
