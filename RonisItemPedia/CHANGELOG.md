@@ -2,6 +2,28 @@
 
 ## v0.9.0
 
+- **Regeneration elixirs** in Boosts: Troll's Blood Elixirs now count as
+  health per 5 sec. and Mageblood and Elixir of Wicked Regeneration as mana
+  per 5 sec. (the item data read their hour-long regeneration as a heal).
+  "Health per 5 sec. elixirs" show for every class, the mana ones for mana
+  users.
+- Elixirs with two stats about as big join both families: Elixir of Brute
+  Force now tops the **Stamina elixirs** as well as sitting among the
+  Strength ones. Your set still counts it once.
+- **Head, shoulder and leg enchants from quests** show in Armor enchants:
+  Lesser Arcanums (Voracity, Constitution, Rumination, Tenacity),
+  Arcanum of Focus and Rapidity, the Zandalar idols and signets and the
+  Naxxramas Scourge enchants, labelled like the formulas ("Head, Legs -
+  Stamina"). They are bound, so instead of a price they name the quest
+  that gives them. They stay out of the bought plan.
+- The window title shows the addon version beside the name, small and grey
+  ("dev" for a copy that was not packaged).
+- The Bags page lists **Bigger bags from quests**: bind-on-pickup bags
+  that a quest gives, such as Explorer's Knapsack, Thawpelt Sack, Demon
+  Hide Sack and the Argent Dawn Supply Bag. A bag shows when it beats your
+  smallest bag and its quest is open to you at your level, with the quest
+  name and level (click to open the quest). It leaves the list once you
+  turn the quest in or carry the bag. Needs QuestieDB.
 - Quest pages list the **Rewards** before the objectives: the reward items
   (all of them, since Questie does not say which ones are a choice) and the
   reputation the quest gives.

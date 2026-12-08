@@ -153,7 +153,8 @@ function Bo:Candidates(ctx)
         if slot and Bo.Relevant(fam, ctx.class)
             and not (slot == "weapon" and weaponSub and fam.weapons ~= 0 and not B.Has(fam.weapons, 2 ^ weaponSub)) then
             for _, r in ipairs(fam.members) do
-                if Bo.UsableBy(r, ctx) and Bo.LevelOK(r, ctx) then
+                -- a two-stat elixir is a candidate once, in its main stat family
+                if Bo.UsableBy(r, ctx) and Bo.LevelOK(r, ctx) and not (fam.second and fam.second[r]) then
                     local points = Points(r, w)
                     if points > 0 then
                         local dur = self:Duration(r) or (slot == "weapon" and TEMP_ENCHANT) or 3600
@@ -522,7 +523,8 @@ function Bo:UpgradeCandidates(ctx)
             local slots = UpgradeSlots(fam, ctx, spec)
             if #slots > 0 then
                 for _, r in ipairs(fam.members) do
-                    if Bo.UsableBy(r, ctx) and Bo.LevelOK(r, ctx) then
+                    -- quest enchants (Arcanums) are earned, not bought: not in the plan
+                    if Bo.UsableBy(r, ctx) and Bo.LevelOK(r, ctx) and not Bo.BoundEnchant(r) then
                         local points, est = UpgradePoints(r, fam, w)
                         if points > 0 then
                             local price, complete = self:Cost(r)

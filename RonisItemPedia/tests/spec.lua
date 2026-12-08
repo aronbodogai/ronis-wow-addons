@@ -785,6 +785,93 @@ return function(T)
         T.ok(not FindSection(S, "Herb bag") and not FindSection(S, "Your bags"), "not your own bags or professions")
     end)
 
+    T.test("window title: the version beside the name", function()
+        local S = T.Login()
+        S.Slash("/pedia", "")
+        T.eq(S.ns.UI.version._text, "dev", "an unpackaged copy says dev")
+        S.addonVersion = "v0.9.0"
+        T.eq(S.ns.Version(), "v0.9.0", "the packaged version")
+        S.addonVersion = "0.9.1"
+        T.eq(S.ns.Version(), "v0.9.1", "a bare number gets its v")
+    end)
+
+    T.test("boosts: bigger bags from quests on the Bags page", function()
+        local function Plain(t) return (t:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
+        local S = T.Login({ class = "WARRIOR", level = 40 })
+        S.equipped = { [31] = 804, [32] = 804, [33] = 804, [34] = 804 }
+        S.bagSlots = { [1] = 10, [2] = 10, [3] = 10, [4] = 10 }
+        -- Explorer's Knapsack (14) from Cortello's Riddle, Demon Hide Sack (16)
+        -- from a level 50 quest
+        local items = { [11324] = { questRewards = { 626 } }, [10959] = { questRewards = { 3628 } } }
+        S.env.ItemDB = {
+            Get = function(id, key) return items[id] and items[id][key] end,
+            GetAllIds = function() return { 11324, 10959 } end,
+        }
+        local quests = {
+            [626] = { name = "Cortello's Riddle", questLevel = 51, requiredLevel = 39 },
+            [3628] = { name = "You Are Rakh'likh, Demon", questLevel = 60, requiredLevel = 50 },
+        }
+        S.env.QuestDB = { Get = function(id, key) return quests[id] and quests[id][key] end }
+        T.ok(not S.ns.IsTradable(11324), "the knapsack is bind on pickup")
+        S.Slash("/pedia", "boosts")
+        S.Advance(1)
+        local rows = ListRows(S)
+        rows["Bags"]._scripts.OnClick(rows["Bags"])
+        S.Advance(1)
+        local quest = FindSection(S, "Bigger bags from quests")
+        T.ok(quest, "a quest bags section")
+        local text = Plain(SectionText(quest))
+        T.ok(text:find("Explorer's Knapsack", 1, true) and text:find("Cortello's Riddle", 1, true),
+            "the knapsack and its quest: " .. text)
+        T.ok(text:find("+4", 1, true), "four slots more than a 10-slot bag")
+        T.ok(not text:find("Demon Hide Sack", 1, true), "level 50 quest not yet")
+        local bigger = Plain(SectionText(FindSection(S, "Bigger bags")))
+        T.ok(not bigger:find("Explorer's Knapsack", 1, true), "not among the bags on sale")
+        local link
+        for _, a in ipairs(quest.areas) do if a._shown then link = a.link end end
+        T.eq(link, "quest:626", "the quest line opens the quest")
+        -- turned in: the bag is yours, it leaves the list
+        S.env.C_QuestLog.IsQuestFlaggedCompleted = function(q) return q == 626 end
+        S.Fire("QUEST_TURNED_IN", 626)
+        S.Advance(1)
+        T.ok(not FindSection(S, "Bigger bags from quests"), "gone once the quest is done")
+    end)
+
+    T.test("boosts: regeneration elixirs, two-stat elixirs, quest enchants for head and legs", function()
+        local S = T.Login({ class = "SHAMAN", level = 60 })
+        local Bo = S.ns.Boosts
+        local ctx = Bo:Context("")
+        local picks = Bo:Picks(ctx)
+        -- Troll's Blood: health per 5 sec., for everyone
+        local regen = Pick(picks, "Health per 5 sec. elixirs")
+        T.ok(regen, "a health regeneration family")
+        T.eq(regen.best[1], 20004, "Major Troll's Blood Elixir at 60")
+        local mana = Pick(picks, "Mana per 5 sec. elixirs")
+        T.ok(mana, "mana regeneration elixirs for a shaman")
+        T.ok(Pick(Bo:Picks(Bo:Context("warrior 60")), "Health per 5 sec. elixirs"), "warriors regenerate too")
+        T.ok(not Pick(Bo:Picks(Bo:Context("warrior 60")), "Mana per 5 sec. elixirs"), "but have no mana")
+        -- Elixir of Brute Force: Strength and Stamina
+        local sta = Pick(picks, "Stamina elixirs")
+        T.ok(sta and sta.best[1] == 13453, "Brute Force tops the Stamina elixirs")
+        local fam = Bo:FamilyOf("item:13453")
+        T.eq(fam.label, "Strength elixirs", "its own family stays Strength")
+        local twice = 0
+        for _, c in ipairs(Bo:Candidates(ctx)) do
+            if c.r[1] == 13453 then twice = twice + 1 end
+        end
+        T.ok(twice <= 1, "the set counts it once")
+        -- head and leg enchants from quests: Arcanums and the Zandalar idol
+        local found = {}
+        for _, pk in ipairs(picks) do
+            found[pk.best[1]] = pk
+            for _, r in ipairs(pk.alts) do found[r[1]] = pk end
+        end
+        T.ok(found[19786], "Vodouisant's Vigilant Embrace, the shaman idol")
+        T.ok(not found[19782], "not the warrior idol")
+        T.ok(found[11648], "Lesser Arcanum of Voracity (Intellect)")
+        T.ok(Bo.BoundEnchant(Bo:FamilyOf("item:11648").members[1]), "bound")
+    end)
+
     T.test("boosts: utility potions, elixirs and gadgets for every class", function()
         local S = T.Login({ class = "MAGE", level = 40 })
         local Bo = S.ns.Boosts

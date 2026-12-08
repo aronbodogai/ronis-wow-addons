@@ -320,6 +320,17 @@ local function ReagentCost(idx)
 end
 Bo.ReagentCost = ReagentCost
 
+-- Head, shoulder and leg enchants from quests and reputation (Arcanums,
+-- Zandalar signets, Argent Dawn mantles, Naxxramas guards): bound, never
+-- on sale, yet the only way to enchant those slots.
+local function BoundEnchant(r)
+    if r.spell or not (r[CLASS] == 12 or r[CLASS] == 15) then return false end
+    local slots = N(r, V1)
+    return Has(N(r, FLAGS), F.ENCHANT) and (Has(slots, 1) or Has(slots, 2) or Has(slots, 128))
+        and not ns.IsTradable(r[ID])
+end
+Bo.BoundEnchant = BoundEnchant
+
 -- Family key, kind, group, main stat and (restores) what it restores.
 local function Classify(r)
     local flags = N(r, FLAGS)
@@ -333,7 +344,7 @@ local function Classify(r)
     if class == 2 or (class == 4 and util == 0) then return nil end -- gear: only gadgets (Parachute Cloak)
     local name = ns.ItemMeta(id)
     -- only what can be bought, or what the class makes itself (poisons)
-    if not name or not (ns.IsTradable(id) or SelfMade(id, r)) then return nil end
+    if not name or not (ns.IsTradable(id) or SelfMade(id, r) or BoundEnchant(r)) then return nil end
     -- test items, and conjured ones (mages make them; no auction house)
     if name:find("%f[%w]Test%f[%W]") or name:find("^Conjured ") then return nil end
     -- explosives and runes by their shared cooldown (the client's category)
@@ -416,6 +427,10 @@ local function Label(fam)
         return UtilText(fam.util) .. " " .. ((fam.cls == 0 and UTIL_NOUN[fam.sub]) or "items")
     end
     if fam.kind == "buff" then return STAT_NAME[fam.stat] .. " " .. (BUFF_NOUN[fam.sub] or "consumables") end
+    -- quest enchants: by slot and stat like the formulas ("Head, Legs - Stamina")
+    if fam.kind == "enh" and fam.stat and BoundEnchant(fam.members[1]) then
+        return SlotText(fam.slots) .. " - " .. STAT_NAME[fam.stat]
+    end
     local names = {}
     for i, r in ipairs(fam.members) do names[i] = B:Name(r) end
     return CommonWords(names)
@@ -430,7 +445,24 @@ function Bo:Families()
     local fams, byKey, byItem, bySpell = {}, {}, {}, {}
     for _, r in ipairs(B.records) do
         local key, kind, group, stat, hm = Classify(r)
-        if key then
+        -- a buff with two stats about as big (Elixir of Brute Force: 18
+        -- Strength and 18 Stamina) also joins the family of the second
+        local extra = {}
+        if kind == "buff" and stat and stat ~= ALL_STATS then
+            local main = StatOf(r, stat)
+            local list = r[STATS]
+            for i = 1, #list, 2 do
+                local s, v = list[i], list[i + 1]
+                if s ~= stat and STAT_NAME[s] and not SIDE_STAT[s] and (PERCENT[s] or false) == (PERCENT[stat] or false)
+                    and v * 2 >= main then
+                    extra[#extra + 1] = s
+                end
+            end
+        end
+        local entries = key and { { key, stat } } or {}
+        for _, s in ipairs(extra) do entries[#entries + 1] = { "b:" .. r[SUB] .. ":" .. s, s, true } end
+        for n, entry in ipairs(entries) do
+            key, stat = entry[1], entry[2]
             local fam = byKey[key]
             if not fam then
                 fam = {
@@ -447,6 +479,10 @@ function Bo:Families()
                 fams[#fams + 1] = fam
             end
             fam.members[#fam.members + 1] = r
+            if entry[3] then
+                fam.second = fam.second or {}
+                fam.second[r] = true -- shown here too; the set counts it once
+            end
             fam.stats = fam.stats or {}
             local list = r[STATS]
             if type(list) == "table" then
@@ -461,7 +497,9 @@ function Bo:Families()
             local rank = type(req) == "table" and (req[3] or 0) > 0 and (req[4] or 0) or 0
             fam.strength[r] = stat and StatOf(r, stat) or (kind == "use" and UseStrength(r)) or (speed > 0 and speed)
                 or (rank * 1000 + N(r, ILVL))
-            if r.spell then bySpell[r[ID]] = fam else byItem[r[ID]] = fam end
+            if n == 1 then
+                if r.spell then bySpell[r[ID]] = fam else byItem[r[ID]] = fam end
+            end
         end
     end
     for _, fam in ipairs(fams) do
@@ -562,7 +600,8 @@ local function Relevant(fam, cls)
         return (fam.group ~= "enchant" or WeaponSlots(fam.slots)) and stats[200] or false
     end
     if fam.ranged then return (RANGED_USER[cls] and (stat == 200 or stats[stat])) or false end
-    if stats[stat] or stat == ALL_STATS then return true end
+    -- health per 5 sec. (Troll's Blood): everyone has health
+    if stats[stat] or stat == ALL_STATS or stat == 46 then return true end
     -- a side stat that helps (mana oil: healing first, but mana per 5 for mages)
     for s in pairs(fam.stats or {}) do
         if CASTER_SIDE[s] and stats[s] then return true end
@@ -900,7 +939,16 @@ local function SetRecordSlot(b, r, extra, selected)
     end
 end
 
-local function CostText(r)
+-- Bound enchants: "quest: Libram of Voracity" (long) or "quest"
+local function BoundText(r, long)
+    local qs = ns.RewardQuests and ns.RewardQuests(r[ID]) or {}
+    if #qs == 0 then return "|cff8c8c8cbound|r" end
+    if not long then return "|cffffd100quest|r" end
+    return "|cffffd100quest:|r " .. qs[1].name .. (#qs > 1 and (" |cff8c8c8c+" .. (#qs - 1) .. "|r") or "")
+end
+
+local function CostText(r, long)
+    if BoundEnchant(r) then return BoundText(r, long) end
     local c, complete = Bo:Cost(r)
     if r.spell then return "|cff8c8c8cmats|r " .. ShortCoin(c, c and not complete) end
     return ShortCoin(c)
@@ -970,7 +1018,7 @@ local function DrawView(ui, ctx, view, y)
             line:SetWordWrap(false)
             local eff = Effect(best, fam)
             line:SetText(NameText(best) .. (eff ~= "" and ("  |cff8c8c8c" .. eff .. "|r") or "")
-                .. "  " .. CostText(best))
+                .. "  " .. CostText(best, true))
             cy = cy + 48
         end
         y = UI.Finish(s, cy - 4, y)

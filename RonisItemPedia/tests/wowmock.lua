@@ -336,7 +336,12 @@ function mock.NewSession(opts)
     env.GameTooltip:Hide()
     env.GameTooltip_Hide = function() env.GameTooltip:Hide() end
     S.addonFolders = { RonisItemPedia = true }
-    env.C_AddOns = { DoesAddOnExist = function(name) return S.addonFolders[name] or false end }
+    env.C_AddOns = {
+        DoesAddOnExist = function(name) return S.addonFolders[name] or false end,
+        GetAddOnMetadata = function(name, key)
+            if name == "RonisItemPedia" and key == "Version" then return S.addonVersion or "@project-version@" end
+        end,
+    }
     env.SlashCmdList = {}
     env.hooksecurefunc = function(a, b, c)
         local tbl, name, fn = env, a, b

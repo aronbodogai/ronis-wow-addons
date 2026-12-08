@@ -2,6 +2,16 @@
 local ADDON, ns = ...
 
 ns.TITLE = "Roni's ItemPedia"
+
+-- The release version from the TOC ("v0.9.0"); "dev" for a copy that
+-- was not packaged (the packager fills in @project-version@).
+function ns.Version()
+    local get = C_AddOns and C_AddOns.GetAddOnMetadata
+    local ok, v = pcall(get, "RonisItemPedia", "Version")
+    if not ok or type(v) ~= "string" or v == "" then return nil end
+    if v:find("@", 1, true) then return "dev" end
+    return v:find("^%d") and ("v" .. v) or v
+end
 ns.TAG = "|cffff8c1aRoni's ItemPedia|r"
 
 ---------------------------------------------------------------------------

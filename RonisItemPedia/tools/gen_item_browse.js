@@ -200,7 +200,9 @@ function addStat(stats, type, value) {
 }
 
 // What an aura-applying spell gives: stats (Map) and flags. `consumable`
-// treats regeneration auras as restoring health/mana instead of a stat.
+// treats short regeneration auras (eating, drinking) as restoring
+// health/mana; a long one (Troll's Blood, Mageblood: an hour) is a buff
+// with health or mana per 5 sec. like gear.
 // `value` replaces the effect amounts: Forever food uses an aura that triggers
 // "Well Fed" with the food's own amount (aura 227).
 function classifySpell(spellID, consumable, depth = 0, out = { stats: new Map(), flags: 0 }, value) {
@@ -208,6 +210,7 @@ function classifySpell(spellID, consumable, depth = 0, out = { stats: new Map(),
   const name = spellNames.get(spellID) || "";
   const dmg = new Map(); // school mask -> amount (to merge damage + healing into spell power)
   let healing = 0;
+  const restores = consumable && (durations.get(spellDurIndex.get(spellID)) || 0) < 120000;
   for (const e of effects) {
     const effect = num(e.Effect), aura = num(e.EffectAura), misc = num(e.EffectMiscValue_0);
     const pts = value ?? num(e.EffectBasePointsF);
@@ -217,10 +220,17 @@ function classifySpell(spellID, consumable, depth = 0, out = { stats: new Map(),
     if (effect === 64 && trigger && depth < 1) classifySpell(trigger, consumable, depth + 1, out);
     if (effect !== 6 && effect !== 35 && effect !== 65) continue; // apply aura (self, party, raid)
     switch (aura) {
-      case 8: case 20: out.flags |= F.HEALS; break;
-      case 21: if (misc === 0) out.flags |= F.MANA; break;
-      case 84: if (consumable) out.flags |= F.HEALS; else addStat(out.stats, ST.HP5, pts); break;
-      case 85: if (misc === 0) { if (consumable) out.flags |= F.MANA; else addStat(out.stats, ST.MP5, pts); } break;
+      case 8: case 21: { // periodic health / mana: a long one is per 5 sec.
+        const period = num(e.EffectAuraPeriod);
+        const per5 = !restores && period > 0 ? pts * 5000 / period : 0;
+        if (aura === 8) { if (per5 > 0) addStat(out.stats, ST.HP5, per5); else out.flags |= F.HEALS; }
+        else if (misc === 0) { if (per5 > 0) addStat(out.stats, ST.MP5, per5); else out.flags |= F.MANA; }
+        break;
+      }
+      case 20: out.flags |= F.HEALS; break;
+      case 161: addStat(out.stats, ST.HP5, pts); break; // health regen, in combat too (Troll's Blood)
+      case 84: if (restores) out.flags |= F.HEALS; else addStat(out.stats, ST.HP5, pts); break;
+      case 85: if (misc === 0) { if (restores) out.flags |= F.MANA; else addStat(out.stats, ST.MP5, pts); } break;
       case 23: case 42:
         if (aura === 42 && !consumable) out.flags |= F.PROC;
         if (trigger && depth < 1 && consumable) classifySpell(trigger, consumable, depth + 1, out);

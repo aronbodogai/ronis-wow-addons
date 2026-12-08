@@ -946,6 +946,11 @@ function UI:Create()
     local title = bar:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     title:SetPoint("LEFT", 6, 0)
     title:SetText(ns.TITLE)
+    -- the version beside it, small and grey
+    local version = bar:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    version:SetPoint("LEFT", title, "RIGHT", 6, 0)
+    version:SetText(ns.Version() or "")
+    self.version = version
 
     local close = CreateFrame("Button", nil, f, "UIPanelCloseButton")
     close:SetPoint("TOPRIGHT", -1, -1)

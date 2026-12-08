@@ -408,6 +408,26 @@ local function QuestRow(q, player)
     return row
 end
 
+-- Quests that give this item as a reward and that this character's race can
+-- take, as quest rows (quest, name, level, reqLevel, status), lowest
+-- required level first. Empty without QuestieDB.
+function ns.RewardQuests(itemID)
+    local out = {}
+    if not ns.HasQuestieDB() then return out end
+    for _, q in ipairs(List(Get("ItemDB", itemID, "questRewards"))) do
+        if AvailableToPlayer(q) then
+            local row = QuestRow(q, nil)
+            if row then out[#out + 1] = row end
+        end
+    end
+    table.sort(out, function(a, b)
+        local la, lb = tonumber(a.reqLevel) or 0, tonumber(b.reqLevel) or 0
+        if la ~= lb then return la < lb end
+        return a.quest < b.quest
+    end)
+    return out
+end
+
 local function SortQuests(rows)
     table.sort(rows, function(a, b)
         if (a.done and 1 or 0) ~= (b.done and 1 or 0) then return not a.done end
