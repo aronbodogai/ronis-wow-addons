@@ -1,6 +1,6 @@
 # Roni's ItemPedia
 
-## Unreleased
+## v0.9.0
 
 - Quest pages list the **Rewards** before the objectives: the reward items
   (all of them, since Questie does not say which ones are a choice) and the
