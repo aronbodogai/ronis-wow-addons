@@ -1,5 +1,117 @@
 # Roni's ItemPedia
 
+## v0.9.0
+
+- **Alt-click quest links in chat**: Questie rewrites quest links in chat
+  (the ones with the level in front, like "[[58] Of Lost Honor]"), and
+  Alt-click ignored those. They now open the quest page, and item and quest
+  links are also caught from the chat window itself.
+- **Rewards of WoW Forever's new quests** now show where they come from.
+  QuestieDB knows these quests but does not link their reward items, so
+  items like the Power Recycler (from "Rubble Rummage" in Mount Hyjal)
+  had no source at all. A list of the rewards of every quest Wowhead marks
+  as new on WoW Forever (765 items) now fills the gap on item pages, in
+  Boosts and on quest pages.
+- **Stat weights from Wowhead**: the spec dropdown on the Boosts page now
+  lists Wowhead's WoW Forever stat-weight presets for your class (Fury
+  DPS, Threat Tank, Mitigation Tank, Combat, Daggers, Feral Tank...),
+  and your set, plan and camp score buffs with those weights instead of
+  our own hand-made ones. Fury warriors now value Strength twice as much
+  as Agility. Paladins also get a Protection Tank spec, which uses the
+  warrior Threat Tank weights because Wowhead has no paladin tank preset.
+  A few stats the presets leave out keep small values of our own: weapon
+  damage from stones and oils, haste (as much as crit), mana per 5 sec.
+  for casters and hunters, and a little Stamina and armor.
+- **Farmed buffs** join the elixirs: Juju Power, Juju Might and the other
+  Jujus, the Blasted Lands buffs (R.O.I.D.S., Ground Scorpok Assay...) and
+  Spirit of Zanza. They are bound, so they show "farm" (or "quest")
+  instead of a price, and the plan picks them at Max and Luxury only.
+- **Dragonbreath Chili** shows in Food as an "Extra food buff" that stacks
+  on top of Well Fed, for classes that fight in melee.
+- **Haste** is read from the client data: Arcanum of Rapidity and Iron
+  Counterweight now count their attack speed.
+- The "PTR Only" test items are gone from the item data: the 180
+  "Enchant ..." scrolls (item IDs 273xxx) that showed as the best enchant
+  with no price, and a few others. Enchants now show the enchanting
+  formula and what its materials cost.
+- **Regeneration elixirs** in Boosts: Troll's Blood Elixirs now count as
+  health per 5 sec. and Mageblood and Elixir of Wicked Regeneration as mana
+  per 5 sec. (the item data read their hour-long regeneration as a heal).
+  "Health per 5 sec. elixirs" show for every class, the mana ones for mana
+  users.
+- Elixirs with two stats about as big join both families: Elixir of Brute
+  Force now tops the **Stamina elixirs** as well as sitting among the
+  Strength ones. Your set still counts it once.
+- **Head, shoulder and leg enchants from quests** show in Armor enchants:
+  Lesser Arcanums (Voracity, Constitution, Rumination, Tenacity),
+  Arcanum of Focus and Rapidity, the Zandalar idols and signets and the
+  Naxxramas Scourge enchants, labelled like the formulas ("Head, Legs -
+  Stamina"). They are bound, so instead of a price they name the quest
+  that gives them. In Armor enchants they are grouped under where they
+  come from ("From Mathredis Firestar", "From Zandalar Tribe, Revered"),
+  each with what the quest wants you to bring. **Your plan** suggests them for head, shoulders and
+  legs at every spending level (they cost no gold), from the level their
+  quest needs.
+- The window title shows the addon version beside the name, small and grey
+  ("dev" for a copy that was not packaged).
+- The Bags page lists **Bigger bags from quests**: bind-on-pickup bags
+  that a quest gives, such as Explorer's Knapsack, Thawpelt Sack, Demon
+  Hide Sack and the Argent Dawn Supply Bag. A bag shows when it beats your
+  smallest bag and its quest is open to you at your level, with the quest
+  name and level (click to open the quest). It leaves the list once you
+  turn the quest in or carry the bag. Needs QuestieDB.
+- Quest pages list the **Rewards** before the objectives: the reward items
+  (all of them, since Questie does not say which ones are a choice) and the
+  reputation the quest gives.
+- **Creature pages**: Alt + Left-Click a creature in the world or on its
+  unit frame (target, party, nameplates) to see what it drops and sells,
+  where it is, and the quests it starts and ends. Drop chances show on the
+  icons when Questie has them. The "Dropped by", "Sold by" and quest
+  giver rows on other pages open the creature too. The loot list comes
+  from QuestieDB, read once in the background on the first creature page.
+  - **Objective of**: the quests that ask you to kill it or bring
+    something it drops ("Kill", "Loot Murloc Eye"), with where you stand
+    with each quest.
+  - Drops come in three groups: **Quest items**, **Its own loot** (items
+    few creatures drop) and **Common loot** (dropped by more than 25
+    creatures: cloth, junk, world drops). The tooltip says which quest an
+    item is for and how many creatures drop it.
+- The Boosts plan replaces its "How it works" note with two lists that
+  follow the spending level:
+  - **Enchants and upgrades**: the best permanent enchant, armor kit or
+    scope for each slot, with its one-time cost. Budget keeps each one
+    cheap; Best value buys a point when it is worth the silver. Two-hand
+    enchants only when you hold a two-hander, shield and off-hand enchants
+    only when you hold one.
+  - **Potions**: the best potion made for your class (rage potions for
+    warriors, Thistle Tea for rogues), a combat potion for your spec, a
+    healing potion and, for mana users, a mana potion.
+- Scan boost prices also prices enchant scrolls, armor kits, enchanting
+  materials, your class potions and the explosives you can use.
+- **Explosives** on the Boosts tab: dynamite, bombs and grenades, mana
+  bombs, sapper charges, sheep and mines, and Flash Bomb, with their damage
+  ("340-460 Fire, a stun") and ranked by it. They share one 1 minute
+  cooldown, so you pick one; Goblin Sapper Charge also says its own 5
+  minute cooldown. Engineering explosives need your Engineering rank; the
+  SAF-T and EZ-Thro ones need none. Damage and cooldowns come from the
+  client data.
+- The Potions page also lists Dragonfire Potion (its fire damage and the
+  burn after it), Rage and Great Rage Potion (how much rage), and Dark Rune
+  and Thistle Tea, which have their own 2 minute cooldown apart from the
+  potions.
+- Item, recipe and enchant data updated to the current client (build
+  1.60.1.71309): the new items, and the recent food changes (Murloc Fin
+  Soup, Boiled Clams and the other clam dishes).
+- Rogue poisons are bind on pickup in this build, so they are no longer on
+  the auction house. Boosts still lists them for rogues and prices them by
+  their reagents ("in reagents"); Scan boost prices prices the reagents.
+- Fixed: the plan's class potion row could pick poisons, scrolls or gadgets.
+  It only shows rage and energy potions now.
+- Fixed: Bandages picked Linen Bandage whatever your First Aid, because
+  every bandage up to Heavy Mageweave has item level 1. Bandages now rank by
+  the First Aid they need, and the next one shows the rank that opens it
+  ("Skill 20", hover: "Next: at First Aid 20").
+
 ## v0.8.1
 
 - The window fades while you move, like the world map, so you can see

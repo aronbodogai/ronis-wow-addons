@@ -451,6 +451,74 @@ return function(T)
         T.ok(Pick(rogue, "Bandages"), "another class: professions are not checked")
     end)
 
+    T.test("boosts: explosives, damage and rage potions, runes", function()
+        local S = T.Login({ class = "WARRIOR", level = 60,
+            profs = { { line = 202, name = "Engineering", rank = 200 } } })
+        local Bo = S.ns.Boosts
+        local picks = Bo:Picks(Bo:Context(""))
+        local dyn = Pick(picks, "Dynamite")
+        T.ok(dyn, "dynamite is listed")
+        T.eq(Bo.ExGroups(dyn.fam)[1], "explosive", "explosives share one group")
+        T.eq(dyn.best[1], 260814, "SAF-T Clever Dynamite: Dense Dynamite needs Engineering 250")
+        T.eq(Bo.UseText(Bo.UseOf(18641)), "340-460 Fire", "Dense Dynamite's damage from the client data")
+        T.eq(Bo.UseText(Bo.UseOf(15993)), "300-500 Fire, a stun", "Thorium Grenade stuns")
+        T.eq(Bo.UseText(Bo.UseOf(10646)), "450-750 Fire, hurts you too; own 5 min cooldown", "Sapper Charge")
+        T.ok(Pick(picks, "Sheep and mines"), "Land Mine: Engineering 195")
+        T.ok(not Pick(picks, "Sapper charges"), "Sapper Charge needs Engineering 205")
+        T.eq(Pick(picks, "Bombs and grenades").best[1], 260817, "EZ-Thro Dark Bomb needs no Engineering")
+        T.eq(Pick(picks, "Damage potions").best[1], 250953, "Dragonfire Potion")
+        T.eq(Bo.UseText(Bo.UseOf(250953)), "280 Fire, +140 Fire over time", "its damage")
+        T.eq(Bo.UseText(Bo.UseOf(5633)), "30-60 rage", "rage from the client data")
+        T.eq(Pick(picks, "Rage potions").best[1], 5633, "Great Rage Potion")
+        T.ok(not Pick(picks, "Mana runes"), "no Dark Rune for a warrior")
+        local grouped = {}
+        for _, g in ipairs(Bo:Grouped(picks)) do grouped[g.ex.key] = g.ex.long end
+        T.eq(grouped.explosive, "shared 1 min cooldown", "the shared cooldown from the client data")
+        local views = {}
+        for _, row in ipairs(Bo:ListRows("")) do if row.key then views[row.key] = row.count end end
+        T.ok(views.explosive and views.explosive >= 5, "an Explosives page")
+        local mage = Bo:Picks(Bo:Context("mage 60"))
+        T.eq(Pick(mage, "Mana runes").best[1], 20520, "Dark Rune for mana users")
+        T.ok(not Pick(mage, "Rage potions"), "no rage potions for a mage")
+        T.eq(Pick(Bo:Picks(Bo:Context("rogue 20")), "Energy drinks").best[1], 7676, "Thistle Tea for rogues")
+        local low = Bo:Picks(Bo:Context("warrior 20"))
+        T.eq(Pick(low, "Dynamite").best[1], 260814, "planning: only the dynamite that needs no Engineering at 20")
+        -- the plan's class row: potions only, never poisons
+        local rogue = Bo:BuildPotions(Bo:Context("rogue 60"), "max")
+        for _, k in ipairs(rogue) do
+            if k.label == "Energy" then T.eq(k.r[1], 7676, "Thistle Tea, not a poison") end
+        end
+    end)
+
+    T.test("boosts: poisons are bound to the rogue and cost their reagents", function()
+        -- Instant Poison 6947: 1 Dust of Decay (2928) and 1 Empty Vial (3371)
+        local A = FakeAuctionator({ [2928] = 40, [3371] = 5 })
+        local S = T.Login({ class = "ROGUE", level = 20, globals = { Auctionator = A } })
+        local Bo = S.ns.Boosts
+        T.ok(not S.ns.IsTradable(6947), "Instant Poison is bind on pickup")
+        local instant = Pick(Bo:Picks(Bo:Context("")), "Instant Poison")
+        T.eq(instant and instant.best[1], 6947, "still listed for the rogue")
+        T.eq((Bo:Cost(instant.best)), 45, "priced by its reagents")
+        local price, source = Bo:BuyCost(instant.best)
+        T.eq(price, 45, "the plan uses the reagent price")
+        T.eq(source, "made", "and says so")
+        local scan = {}
+        for _, id in ipairs(Bo:ScanItems()) do scan[id] = true end
+        T.ok(scan[2928] and scan[3371], "the scan prices the reagents")
+    end)
+
+    T.test("boosts: a low First Aid rank shows the bandage it opens next", function()
+        local S = T.Login({ class = "WARRIOR", level = 60,
+            profs = { { line = 129, name = "First Aid", rank = 10 } } })
+        local Bo = S.ns.Boosts
+        local band = Pick(Bo:Picks(Bo:Context("")), "Bandages")
+        T.ok(band, "bandages with First Aid")
+        T.eq(band.best[1], 1251, "Linen Bandage at First Aid 10")
+        T.eq(band.nextUp and band.nextUp[1], 2581, "Heavy Linen Bandage next")
+        T.ok(band.nextBySkill, "held back by First Aid, not level")
+        T.eq(Bo:SkillText(band.nextUp), "First Aid 20", "the rank it needs")
+    end)
+
     -- the Boosts tab's list rows by label
     local function ListRows(S)
         local out = {}
@@ -477,7 +545,7 @@ return function(T)
         T.eq(UI.hdrName._text, "Boosts for a level 34 Warrior", "page title")
         T.ok(FindSection(S, "Your set"), "your set on the plan")
         T.ok(FindSection(S, "Camp"), "camp beside it")
-        T.ok(FindSection(S, "How it works"), "a short note")
+        T.ok(FindSection(S, "Enchants and upgrades") and FindSection(S, "Potions"), "enchants and potions below")
         T.eq(#T.List(S), 0, "no item grid on the Boosts tab")
         local rows = ListRows(S)
         for _, want in ipairs({ "Your plan", "Weapon", "Armor enchants", "Elixirs and flasks", "Potions" }) do
@@ -551,11 +619,11 @@ return function(T)
         local Bo, UI = S.ns.Boosts, S.ns.UI
         T.ok(Bo.bar and Bo.bar._shown, "dropdowns in the page header")
         T.eq(Bo.tierDrop.text._text, "Best value", "spending level")
-        T.eq(Bo.specDrop.text._text, "Arms / Fury", "spec")
+        T.eq(Bo.specDrop.text._text, "Fury DPS", "spec")
         T.Pick(S, Bo.tierDrop, "Max")
         T.eq(S.ns.db.boosts.tier, "max", "spending level saved")
         T.eq(Bo.tierDrop.text._text, "Max", "dropdown shows it")
-        T.Pick(S, Bo.specDrop, "Protection")
+        T.Pick(S, Bo.specDrop, "Threat Tank")
         T.eq(S.ns.db.boosts.spec.WARRIOR, 2, "spec saved per class")
         T.eq(UI.stack[UI.pos], "boosts:", "still on the plan")
         -- the search box narrows the kinds
@@ -715,6 +783,196 @@ return function(T)
         S.Advance(1)
         T.ok(FindSection(S, "Soul bag"), "soul bag for a warlock")
         T.ok(not FindSection(S, "Herb bag") and not FindSection(S, "Your bags"), "not your own bags or professions")
+    end)
+
+    T.test("window title: the version beside the name", function()
+        local S = T.Login()
+        S.Slash("/pedia", "")
+        T.eq(S.ns.UI.version._text, "dev", "an unpackaged copy says dev")
+        S.addonVersion = "v0.9.0"
+        T.eq(S.ns.Version(), "v0.9.0", "the packaged version")
+        S.addonVersion = "0.9.1"
+        T.eq(S.ns.Version(), "v0.9.1", "a bare number gets its v")
+    end)
+
+    T.test("boosts: bigger bags from quests on the Bags page", function()
+        local function Plain(t) return (t:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
+        local S = T.Login({ class = "WARRIOR", level = 40 })
+        S.equipped = { [31] = 804, [32] = 804, [33] = 804, [34] = 804 }
+        S.bagSlots = { [1] = 10, [2] = 10, [3] = 10, [4] = 10 }
+        -- Explorer's Knapsack (14) from Cortello's Riddle, Demon Hide Sack (16)
+        -- from a level 50 quest
+        local items = { [11324] = { questRewards = { 626 } }, [10959] = { questRewards = { 3628 } } }
+        S.env.ItemDB = {
+            Get = function(id, key) return items[id] and items[id][key] end,
+            GetAllIds = function() return { 11324, 10959 } end,
+        }
+        local quests = {
+            [626] = { name = "Cortello's Riddle", questLevel = 51, requiredLevel = 39 },
+            [3628] = { name = "You Are Rakh'likh, Demon", questLevel = 60, requiredLevel = 50 },
+        }
+        S.env.QuestDB = { Get = function(id, key) return quests[id] and quests[id][key] end }
+        T.ok(not S.ns.IsTradable(11324), "the knapsack is bind on pickup")
+        S.Slash("/pedia", "boosts")
+        S.Advance(1)
+        local rows = ListRows(S)
+        rows["Bags"]._scripts.OnClick(rows["Bags"])
+        S.Advance(1)
+        local quest = FindSection(S, "Bigger bags from quests")
+        T.ok(quest, "a quest bags section")
+        local text = Plain(SectionText(quest))
+        T.ok(text:find("Explorer's Knapsack", 1, true) and text:find("Cortello's Riddle", 1, true),
+            "the knapsack and its quest: " .. text)
+        T.ok(text:find("+4", 1, true), "four slots more than a 10-slot bag")
+        T.ok(not text:find("Demon Hide Sack", 1, true), "level 50 quest not yet")
+        local bigger = Plain(SectionText(FindSection(S, "Bigger bags")))
+        T.ok(not bigger:find("Explorer's Knapsack", 1, true), "not among the bags on sale")
+        local link
+        for _, a in ipairs(quest.areas) do if a._shown then link = a.link end end
+        T.eq(link, "quest:626", "the quest line opens the quest")
+        -- turned in: the bag is yours, it leaves the list
+        S.env.C_QuestLog.IsQuestFlaggedCompleted = function(q) return q == 626 end
+        S.Fire("QUEST_TURNED_IN", 626)
+        S.Advance(1)
+        T.ok(not FindSection(S, "Bigger bags from quests"), "gone once the quest is done")
+    end)
+
+    T.test("boosts: regeneration elixirs, two-stat elixirs, quest enchants for head and legs", function()
+        local S = T.Login({ class = "SHAMAN", level = 60 })
+        local Bo = S.ns.Boosts
+        local ctx = Bo:Context("")
+        local picks = Bo:Picks(ctx)
+        -- Troll's Blood: health per 5 sec., for everyone
+        local regen = Pick(picks, "Health per 5 sec. elixirs")
+        T.ok(regen, "a health regeneration family")
+        T.eq(regen.best[1], 20004, "Major Troll's Blood Elixir at 60")
+        local mana = Pick(picks, "Mana per 5 sec. elixirs")
+        T.ok(mana, "mana regeneration elixirs for a shaman")
+        T.ok(Pick(Bo:Picks(Bo:Context("warrior 60")), "Health per 5 sec. elixirs"), "warriors regenerate too")
+        T.ok(not Pick(Bo:Picks(Bo:Context("warrior 60")), "Mana per 5 sec. elixirs"), "but have no mana")
+        -- Elixir of Brute Force: Strength and Stamina
+        local sta = Pick(picks, "Stamina elixirs")
+        local inSta = sta and sta.best[1] == 13453
+        for _, r in ipairs(sta and sta.alts or {}) do if r[1] == 13453 then inSta = true end end
+        T.ok(inSta, "Brute Force among the Stamina elixirs")
+        local fam = Bo:FamilyOf("item:13453")
+        T.eq(fam.label, "Strength elixirs", "its own family stays Strength")
+        local twice = 0
+        for _, c in ipairs(Bo:Candidates(ctx)) do
+            if c.r[1] == 13453 then twice = twice + 1 end
+        end
+        T.ok(twice <= 1, "the set counts it once")
+        -- head and leg enchants from quests: Arcanums and the Zandalar idol
+        local found = {}
+        for _, pk in ipairs(picks) do
+            found[pk.best[1]] = pk
+            for _, r in ipairs(pk.alts) do found[r[1]] = pk end
+        end
+        T.ok(found[19786], "Vodouisant's Vigilant Embrace, the shaman idol")
+        T.ok(not found[19782], "not the warrior idol")
+        T.ok(found[11648], "Lesser Arcanum of Voracity (Intellect)")
+        T.ok(Bo.BoundEnchant(Bo:FamilyOf("item:11648").members[1]), "bound")
+        -- the plan suggests them for head and legs at every spending level
+        for _, tier in ipairs({ "budget", "value", "max" }) do
+            local up = Bo:BuildUpgrades(ctx, tier)
+            local head, legs
+            for _, c in ipairs(up.picks) do
+                if c.slot == "s1" then head = c end
+                if c.slot == "s128" then legs = c end
+            end
+            T.ok(head and head.bound and legs and legs.bound, tier .. ": a quest enchant for head and legs")
+            local unpriced = 0
+            for _, c in ipairs(up.picks) do if not c.price and not c.bound then unpriced = unpriced + 1 end end
+            T.eq(up.missing, unpriced, tier .. ": quest enchants are not counted as unpriced")
+        end
+        -- not before their quest's level (the Arcanums need no level themselves)
+        local low = Bo:BuildUpgrades(Bo:Context("shaman 30"), "max")
+        for _, c in ipairs(low.picks) do
+            T.ok(not c.bound or c.r[1] ~= 11648, "no Lesser Arcanum at 30")
+        end
+    end)
+
+    T.test("boosts: Juju and Blasted Lands buffs, Dragonbreath Chili, Arcanum of Rapidity", function()
+        local S = T.Login({ class = "WARRIOR", level = 60 })
+        local Bo = S.ns.Boosts
+        local ctx = Bo:Context("")
+        local picks = Bo:Picks(ctx)
+        local function Has(label, id)
+            local pk = Pick(picks, label)
+            if not pk then return false end
+            if pk.best[1] == id then return true end
+            for _, r in ipairs(pk.alts) do if r[1] == id then return true end end
+            return false
+        end
+        T.ok(Has("Strength elixirs", 12451), "Juju Power")
+        local roids = Bo:FamilyOf("item:8410")
+        T.ok(roids and roids.label == "Strength elixirs", "R.O.I.D.S. with the Strength elixirs")
+        T.ok(Has("Attack Power elixirs", 12460), "Juju Might")
+        T.ok(Pick(picks, "Fire breath food") and Pick(picks, "Fire breath food").best[1] == 12217, "Dragonbreath Chili")
+        T.ok(not Pick(Bo:Picks(Bo:Context("mage 60")), "Fire breath food"), "melee only")
+        local fam = Bo:FamilyOf("item:18329")
+        T.ok(fam and fam.stat == 36, "Arcanum of Rapidity is haste")
+        -- farmed buffs make the set at Max, not at Budget
+        local function InSet(tier, id)
+            for _, c in ipairs(Bo:BuildSet(ctx, tier).picks) do if c.r[1] == id then return c end end
+        end
+        local earned
+        for _, c in ipairs(Bo:BuildSet(ctx, "max").picks) do if c.earned then earned = c end end
+        T.ok(earned, "a farmed buff at Max")
+        T.ok(not InSet("budget", 12451) and not InSet("budget", 8410), "none at Budget")
+    end)
+
+    T.test("boosts: quest enchants grouped by where they come from", function()
+        local S = T.Login({ class = "WARRIOR", level = 60 })
+        local items = {
+            [11645] = { questRewards = { 4501 } }, [11643] = { questRewards = { 4502 } },
+            [19782] = { questRewards = { 8100 } }, [11733] = { name = "Libram of Voracity" },
+            [11734] = { name = "Libram of Tenacity" }, [19719] = { name = "Primal Hakkari Bindings" },
+        }
+        S.env.ItemDB = {
+            Get = function(id, key) return items[id] and items[id][key] end,
+            GetAllIds = function() return { 11645, 11643, 19782 } end,
+        }
+        local quests = {
+            [4501] = { name = "Libram of Voracity", questLevel = 50, requiredLevel = 50,
+                startedBy = { { 9836 } }, objectives = { nil, nil, { { 11733 } } } },
+            [4502] = { name = "Libram of Tenacity", questLevel = 50, requiredLevel = 50,
+                startedBy = { { 9836 } }, objectives = { nil, nil, { { 11734 } } } },
+            [8100] = { name = "Presence of Might", questLevel = 60, requiredLevel = 58,
+                startedBy = { { 15070 } }, requiredMinRep = { 270, 21000 }, objectives = { nil, nil, { { 19719 } } } },
+        }
+        S.env.QuestDB = { Get = function(id, key) return quests[id] and quests[id][key] end }
+        local npcs = { [9836] = { name = "Mathredis Firestar" }, [15070] = { name = "Vinchaxa" } }
+        S.env.NpcDB = { Get = function(id, key) return npcs[id] and npcs[id][key] end }
+        S.Slash("/pedia", "boosts")
+        S.ns.Open("boosts:armor")
+        S.Advance(1)
+        local head = FindSection(S, "Head enchant")
+        T.ok(head, "a head enchant section")
+        local text = SectionText(head)
+        local lib, zan = text:find("From Mathredis Firestar", 1, true), text:find("From Zandalar Tribe, Revered", 1, true)
+        T.ok(lib and zan, "a heading per source: " .. text)
+        T.ok(text:find("Libram of Voracity", 1, true) and text:find("Primal Hakkari Bindings", 1, true),
+            "what each quest wants you to bring")
+    end)
+
+    T.test("sources: WoW Forever quest rewards QuestieDB does not link", function()
+        local S = T.Login({ class = "WARRIOR", level = 60 })
+        local items = { [275688] = { name = "Power Recycler" }, [118] = { questRewards = { 7 } } }
+        S.env.ItemDB = { Get = function(id, key) return items[id] and items[id][key] end }
+        local quests = {
+            [92011] = { name = "Rubble Rummage", questLevel = 58, requiredLevel = 54 },
+            [92109] = { name = "My First Alchemy Set", questLevel = 10, requiredLevel = 10 },
+            [7] = { name = "Kobold Camp Cleanup", questLevel = 4, requiredLevel = 2 },
+        }
+        S.env.QuestDB = { Get = function(id, key) return quests[id] and quests[id][key] end }
+        local src = S.ns.GetSources(275688)
+        T.eq(#src.quests, 1, "one quest gives the Power Recycler")
+        T.eq(src.quests[1].name, "Rubble Rummage", "from Wowhead's Forever quest list")
+        local names = {}
+        for _, q in ipairs(S.ns.RewardQuests(118)) do names[#names + 1] = q.name end
+        table.sort(names)
+        T.eq(table.concat(names, ","), "Kobold Camp Cleanup,My First Alchemy Set", "Questie's own quests kept")
     end)
 
     T.test("boosts: utility potions, elixirs and gadgets for every class", function()
@@ -1081,6 +1339,27 @@ return function(T)
         S.Advance(1)
         S.env.SetItemRef("quest:305:13", "[Side Road]", "LeftButton")
         T.eq(S.ns.UI.stack[S.ns.UI.pos], "quest:305", "chat quest link opens it")
+        -- Questie's own quest links ("[[58] Of Lost Honor]")
+        S.Advance(1)
+        S.env.SetItemRef("questie:306:Player-1-0001", "[[58] Of Lost Honor]", "LeftButton")
+        T.eq(S.ns.UI.stack[S.ns.UI.pos], "quest:306", "Questie chat link opens it")
+    end)
+    T.test("alt-click chat links through the chat frame's own click script", function()
+        local chat = { _scripts = {} }
+        function chat:HookScript(name, fn) self._scripts[name] = fn end
+        local S = T.Login({ globals = { ChatFrame1 = chat } })
+        S.env.IsAltKeyDown = function() return true end
+        local click = chat._scripts.OnHyperlinkClick
+        T.ok(click, "chat frame click hooked")
+        click(chat, "questie:307:Player-1-0001", "[Lost]", "LeftButton")
+        T.eq(S.ns.UI.stack[S.ns.UI.pos], "quest:307", "quest opens from the chat frame")
+        -- the same click also reaching SetItemRef opens it once, not twice
+        local depth = #S.ns.UI.stack
+        S.env.SetItemRef("questie:307:Player-1-0001", "[Lost]", "LeftButton")
+        T.eq(#S.ns.UI.stack, depth, "one click, one page")
+        S.Advance(1)
+        click(chat, "item:2589", "|cffffffff|Hitem:2589|h[Linen Cloth]|h|r", "LeftButton")
+        T.ok(tostring(S.ns.UI.stack[S.ns.UI.pos]):find("item:2589"), "item opens from the chat frame")
     end)
     T.test("boost set: spending levels, prices per hour, spec and the panel", function()
         local S0 = T.Login({ level = 40 })
@@ -1144,6 +1423,70 @@ return function(T)
         T.ok(SectionText(FindSection(S, "Stone, oil or poison (")):find("in your set", 1, true), "set items marked")
     end)
 
+    T.test("plan: enchants and potions follow the spending level, rage potions for warriors", function()
+        local A = FakeAuctionator({
+            -- enchanting materials: the formulas cost their reagents
+            [14344] = 30000, [12811] = 20000, [16204] = 500, [16203] = 4000, [11178] = 2000,
+            [11177] = 1500, [16202] = 1000, [11176] = 300, [11175] = 1000, [11174] = 300,
+            [5631] = 50, [5633] = 800, [13442] = 3000, -- rage potions
+            [13446] = 2500,   -- Major Healing Potion
+            [13444] = 2000,   -- Major Mana Potion: not for a warrior
+        })
+        local S = T.Login({ class = "WARRIOR", level = 60, globals = { Auctionator = A } })
+        local Bo = S.ns.Boosts
+        S.ns.db.boosts.tier = "max"
+        S.Slash("/pedia", "boosts")
+        S.Advance(1)
+        T.ok(not FindSection(S, "How it works"), "no How it works note")
+        local up = FindSection(S, "Enchants and upgrades")
+        T.ok(up, "enchants on the plan")
+        local text = SectionText(up)
+        -- the formulas, never the "PTR Only" enchant scrolls (item IDs 273xxx)
+        local function Slots(set)
+            local by = {}
+            for _, c in ipairs(set.picks) do
+                by[c.slot] = c
+                T.ok(c.r.spell or c.bound or c.r[1] < 273000 or c.r[1] > 274000, "no PTR scroll: " .. c.r[1])
+            end
+            return by
+        end
+        local maxBy = Slots(Bo:BuildUpgrades(Bo:Context(""), "max"))
+        T.ok(maxBy.s32 and maxBy.s32.r.spell and maxBy.s32.price, "max: a priced glove formula")
+        T.ok(maxBy.wperm and maxBy.wperm.r.spell, "max: a weapon formula")
+        T.ok(text:find("quest", 1, true), "quest enchants on the plan")
+        local pots = SectionText(FindSection(S, "Potions"))
+        T.ok(pots:find("Rage", 1, true), "a rage row for warriors")
+        T.ok(pots:find("Mighty Rage Potion", 1, true), "max: the strongest rage potion")
+        T.ok(pots:find("Major Healing Potion", 1, true), "a healing potion")
+        T.ok(not pots:find("Mana Potion", 1, true), "no mana potion for a warrior")
+
+        T.Pick(S, Bo.tierDrop, "Budget")
+        text = SectionText(FindSection(S, "Enchants and upgrades"))
+        local budgetBy = Slots(Bo:BuildUpgrades(Bo:Context(""), "budget"))
+        for _, c in pairs(budgetBy) do
+            T.ok(c.bound or (c.price and c.price <= 8 * 60 * 60), "budget: each under 2.9g")
+        end
+        T.ok(not (budgetBy.s32 and maxBy.s32 and budgetBy.s32.price > maxBy.s32.price), "budget: no dearer gloves")
+        pots = SectionText(FindSection(S, "Potions"))
+        T.ok(pots:find("Mighty Rage Potion", 1, true), "budget: 30s is cheap at level 60")
+
+        local set = Bo:BuildUpgrades(Bo:Context("warrior 20"), "budget")
+        for _, c in ipairs(set.picks) do T.ok(c.price <= 8 * 20 * 20, "budget at 20 keeps each under 32s") end
+        local low = Bo:BuildPotions(Bo:Context("warrior 20"), "budget")
+        for _, c in ipairs(low) do T.ok(c.r[1] ~= 13442, "no Mighty Rage Potion at level 20") end
+
+        -- casters get mana potions, no rage
+        local mage = Bo:BuildPotions(Bo:Context("mage 60"), "max")
+        local labels = {}
+        for _, c in ipairs(mage) do labels[c.label] = c.r[1] end
+        T.ok(labels.Mana, "mage: a mana potion")
+        T.ok(not labels.Rage, "mage: no rage potion")
+        -- the scan prices the enchant scrolls and the rage potions
+        local scan = {}
+        for _, id in ipairs(Bo:ScanItems()) do scan[id] = true end
+        T.ok(scan[13442] and not scan[273623], "scan includes rage potions, no PTR enchant scrolls")
+    end)
+
     T.test("auction house scan: boost prices from the auction house, used first", function()
         local S = T.Login({ level = 40 })
         local Bo = S.ns.Boosts
@@ -1186,5 +1529,167 @@ return function(T)
         S.Slash("/pedia", "boosts")
         S.Advance(1)
         T.ok(FindSection(S, "Camp"), "camp section on the Boosts page")
+    end)
+    T.test("creature pages: Alt-click a mob or its unit frame for its loot", function()
+        local S = T.Login()
+        local items = {
+            [2589] = { npcDrops = { 46 } },                -- Linen Cloth
+            [159] = { npcDrops = { 46 }, vendors = { 7 } }, -- Refreshing Spring Water
+            [4536] = { vendors = { 7 } },                  -- Shiny Red Apple
+        }
+        S.env.ItemDB = {
+            Get = function(id, key) return items[id] and items[id][key] end,
+            GetAllIds = function() return { 159, 2589, 4536 } end,
+        }
+        local npcs = {
+            [46] = { name = "Murloc Forager", minLevel = 9, maxLevel = 10, questStarts = { 501 } },
+            [7] = { name = "Innkeeper Test", minLevel = 30, subName = "Innkeeper", friendlyToFaction = "AH" },
+        }
+        S.env.NpcDB = { Get = function(id, key) return npcs[id] and npcs[id][key] end }
+        S.env.QuestDB = { Get = function(id, key)
+            if id == 501 then return ({ name = "Fins Wanted", questLevel = 9 })[key] end
+        end }
+        S.env.IsAltKeyDown = function() return true end
+
+        -- Alt + Left-Click on a mob in the world
+        S.units.mouseover = { guid = "Creature-0-1-2-3-46-0000ABCD" }
+        S.mouseFoci = { S.env.WorldFrame }
+        S.Fire("GLOBAL_MOUSE_DOWN", "LeftButton")
+        S.Advance(1)
+        local UI = S.ns.UI
+        T.eq(UI.stack[UI.pos], "npc:46", "creature page open")
+        T.eq(UI.hdrName._text, "Murloc Forager", "name in the header")
+        T.ok(UI.hdrSub._text:find("Level 9-10", 1, true), "level in the header")
+        local drops = FindSection(S, "Drops")
+        T.ok(drops and drops.title._text:find("(2)", 1, true), "two drops after the loot scan")
+        local shown = {}
+        for _, b in ipairs(drops.slots) do if b._shown then shown[b.link] = true end end
+        T.ok(shown["item:2589"] and shown["item:159"], "Linen Cloth and Spring Water")
+        T.ok(not FindSection(S, "Sells"), "sells nothing")
+        local q = FindSection(S, "Starts quests")
+        T.ok(q and SectionText(q):find("Fins Wanted", 1, true), "the quest it starts")
+
+        -- a player is not a creature
+        S.units.mouseover = { guid = "Player-1-0ABC", player = true }
+        S.Advance(1)
+        S.Fire("GLOBAL_MOUSE_DOWN", "LeftButton")
+        S.Advance(1)
+        T.eq(UI.stack[UI.pos], "npc:46", "no page for players")
+
+        -- the target frame: a vendor lists what it sells
+        S.units.mouseover = nil
+        S.units.target = { guid = "Creature-0-1-2-3-7-0000BEEF" }
+        local frame = S.env.CreateFrame("Button", "TargetFrame", S.env.UIParent)
+        frame.unit = "target"
+        S.mouseFoci = { frame }
+        S.Fire("GLOBAL_MOUSE_DOWN", "LeftButton")
+        S.Advance(1)
+        T.eq(UI.stack[UI.pos], "npc:7", "target frame opens the target")
+        T.ok(UI.hdrSub._text:find("<Innkeeper>", 1, true), "title in the header")
+        local sells = FindSection(S, "Sells")
+        T.ok(sells and sells.title._text:find("(2)", 1, true), "sells two items")
+        T.ok(not FindSection(S, "Drops"), "no empty Drops section for a vendor")
+
+        -- in combat the game hides who the target is: a note, no error
+        S.units.target = { guid = S.SECRET, creatureID = S.SECRET }
+        local said = {}
+        S.env.print = function(...) said[#said + 1] = table.concat({ ... }, " ") end
+        S.Advance(1)
+        S.Fire("GLOBAL_MOUSE_DOWN", "LeftButton")
+        S.Advance(1)
+        T.eq(UI.stack[UI.pos], "npc:7", "page unchanged")
+        T.ok(said[1] and said[1]:find("hides which creature", 1, true), "says the creature is hidden")
+        -- UnitCreatureID is used when it answers
+        S.units.target = { guid = S.SECRET, creatureID = 46 }
+        S.Fire("GLOBAL_MOUSE_DOWN", "LeftButton")
+        S.Advance(1)
+        T.eq(UI.stack[UI.pos], "npc:46", "creature ID without the GUID")
+
+        -- the item page links back: Dropped by row opens the creature
+        S.ns.Open("item:2589")
+        S.Advance(1)
+        local by = FindSection(S, "Dropped by")
+        T.ok(by and by.areas[1] and by.areas[1]._shown, "creature row is clickable")
+        by.areas[1]._scripts.OnClick(by.areas[1])
+        S.Advance(1)
+        T.eq(UI.stack[UI.pos], "npc:46", "row opens the creature page")
+    end)
+    T.test("creature pages: objective of quests, quest items, own and common loot", function()
+        local S = T.Login()
+        local many = {}
+        for k = 1, 30 do many[k] = 1000 + k end
+        many[31] = 46
+        local items = {
+            [2589] = { npcDrops = many },         -- Linen Cloth: common loot
+            [5784] = { npcDrops = { 46, 47 } },   -- Slimy Murloc Scale: its own loot
+            [730] = { npcDrops = { 46 } },        -- Murloc Eye: a quest wants it
+        }
+        S.env.ItemDB = {
+            Get = function(id, key) return items[id] and items[id][key] end,
+            GetAllIds = function() return { 730, 2589, 5784 } end,
+        }
+        S.env.NpcDB = { Get = function(id, key)
+            if id == 46 then return ({ name = "Murloc Forager", minLevel = 9 })[key] end
+        end }
+        local quests = {
+            [601] = { name = "Murloc Menace", questLevel = 9, objectives = { { { 46, 10 } } } },
+            [602] = { name = "Eyes Wanted", questLevel = 10, objectives = { nil, nil, { { 730, 8 } } } },
+        }
+        S.env.QuestDB = {
+            Get = function(id, key) return quests[id] and quests[id][key] end,
+            GetAllIds = function() return { 601, 602 } end,
+        }
+        S.ns.StartQuestScan()
+        S.Advance(1)
+        S.Slash("/pedia", "")
+        S.ns.Open("npc:46")
+        S.Advance(1)
+        local function Plain(x) return (x:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
+        local obj = FindSection(S, "Objective of")
+        T.ok(obj, "Objective of section")
+        local text = Plain(SectionText(obj))
+        T.ok(text:find("Kill:  [9] Murloc Menace", 1, true), "kill objective: " .. text)
+        T.ok(text:find("Loot Murloc Eye:", 1, true) and text:find("Eyes Wanted", 1, true), "loot objective")
+        local drops = FindSection(S, "Drops")
+        T.ok(drops and drops.title._text:find("(3)", 1, true), "three drops")
+        local dt = Plain(SectionText(drops))
+        local qi, own, common = dt:find("Quest items", 1, true), dt:find("Its own loot", 1, true), dt:find("Common loot", 1, true)
+        T.ok(qi and own and common and qi < own and own < common, "three groups in order: " .. dt)
+        local tips = {}
+        for _, b in ipairs(drops.slots) do if b._shown then tips[b.link] = b.extra or "" end end
+        T.ok(tips["item:730"]:find("For Eyes Wanted", 1, true), "quest item says its quest")
+        T.ok(tips["item:2589"]:find("Dropped by 31 creatures", 1, true), "common loot says how many drop it")
+    end)
+    T.test("quest pages: rewards before the objectives", function()
+        local S = T.Login()
+        local items = { [2589] = { questRewards = { 701 } }, [159] = { questRewards = { 701 } } }
+        S.env.ItemDB = {
+            Get = function(id, key) return items[id] and items[id][key] end,
+            GetAllIds = function() return { 159, 2589 } end,
+        }
+        S.env.QuestDB = { Get = function(id, key)
+            if id == 701 then
+                return ({ name = "Paid in Cloth", questLevel = 5, objectivesText = { "Do it." },
+                    reputationReward = { { 72, 250 } } })[key]
+            end
+        end }
+        S.env.C_Reputation = { GetFactionDataByID = function(id) if id == 72 then return { name = "Stormwind" } end end }
+        S.Slash("/pedia", "")
+        S.ns.Open("quest:701")
+        S.Advance(1)
+        local UI = S.ns.UI
+        local order = {}
+        for i = 1, UI.nsec do order[#order + 1] = UI.sections[i].title._text end
+        local rewards = FindSection(S, "Rewards")
+        T.ok(rewards, "Rewards section")
+        local ri, oi
+        for i, title in ipairs(order) do
+            if title == "Rewards" then ri = i elseif title == "Objectives" then oi = i end
+        end
+        T.ok(ri and oi and ri < oi, "rewards before objectives: " .. table.concat(order, ", "))
+        local shown = {}
+        for _, b in ipairs(rewards.slots) do if b._shown then shown[b.link] = true end end
+        T.ok(shown["item:2589"] and shown["item:159"], "both reward items")
+        T.ok(SectionText(rewards):find("reputation with Stormwind", 1, true), "reputation")
     end)
 end

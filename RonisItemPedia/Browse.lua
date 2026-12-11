@@ -1344,3 +1344,4 @@ B.FIELD = {
 }
 B.Usable, B.ReadPlayer, B.SkillReq = Usable, ReadPlayer, SkillReq
 B.WEAPON_OK, B.ARMOR_OK, B.ENCHANT_SLOTS = WEAPON_OK, ARMOR_OK, ENCHANT_SLOTS
+B.PROF_LINES = PROF_LINES
