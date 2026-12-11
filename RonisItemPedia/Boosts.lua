@@ -59,14 +59,14 @@ local function Stats(...)
     end
     return t
 end
-local MELEE  = { 1, 3, 4, 7, 31, 32, 37, 38, 50, 200 }
+local MELEE  = { 1, 3, 4, 7, 31, 32, 36, 37, 38, 50, 200 }
 local CASTER = { 0, 1, 5, 6, 7, 42, 43, 45, 50 }
 local CLASS_STATS = {
     WARRIOR = Stats(MELEE, { 12, 13, 14, 15, 48 }),
     ROGUE   = Stats(MELEE, { 13 }),
     PALADIN = Stats(MELEE, CASTER, { 12, 15, 41, 48, 84 }),
     SHAMAN  = Stats(MELEE, CASTER, { 15, 41, 48, 85, 86, 87 }),
-    HUNTER  = Stats({ 0, 1, 3, 5, 7, 31, 32, 38, 39, 43, 50 }), -- weapon damage: scopes only
+    HUNTER  = Stats({ 0, 1, 3, 5, 7, 31, 32, 36, 38, 39, 43, 50 }), -- weapon damage: scopes only
     DRUID   = Stats({ 1, 3, 4, 7, 13, 31, 38, 50, 202 }, CASTER, { 41, 86, 89 }),
     MAGE    = Stats(CASTER, { 85, 87, 89 }),
     WARLOCK = Stats(CASTER, { 85, 88 }),
@@ -331,6 +331,40 @@ local function BoundEnchant(r)
 end
 Bo.BoundEnchant = BoundEnchant
 
+-- The level a quest enchant is for: its quest's required level (the
+-- Arcanums need no level themselves), else its item level.
+local boundLevel = {}
+local function BoundLevel(r)
+    local id = r[ID]
+    if boundLevel[id] then return boundLevel[id] end
+    local lv
+    for _, q in ipairs(ns.RewardQuests and ns.RewardQuests(id) or {}) do
+        local req = tonumber(q.reqLevel) or tonumber(q.level)
+        if req and (not lv or req < lv) then lv = req end
+    end
+    lv = math.max(lv or N(r, ILVL), N(r, REQ))
+    if ns.HasQuestieDB and ns.HasQuestieDB() then boundLevel[id] = lv end
+    return lv
+end
+
+-- Buffs you farm or earn rather than buy: bound, never on sale, but part of
+-- a raid kit. Jujus (quest items in the client) count as consumables.
+local EARNED = {
+    [12451] = true, [12460] = true, [12458] = true, [12455] = true, [12457] = true, [12459] = true, -- Jujus
+    [8410] = true, [8411] = true, [8412] = true, [8423] = true, [8424] = true, -- Blasted Lands
+    [20079] = true, -- Spirit of Zanza
+}
+local function Earned(r)
+    return not r.spell and EARNED[r[ID]] or false
+end
+Bo.Earned = Earned
+-- subclass a record is grouped by: farmed buffs stack like elixirs (one per
+-- stat in the set), so they join the elixirs
+local function SubOf(r)
+    if Earned(r) then return 2 end
+    return r[SUB]
+end
+
 -- Family key, kind, group, main stat and (restores) what it restores.
 local function Classify(r)
     local flags = N(r, FLAGS)
@@ -340,11 +374,12 @@ local function Classify(r)
         return "fn:" .. N(r, V1) .. ":" .. B:Name(r), "formula", "enchant" -- Crusader, Fiery...
     end
     local class, id = r[CLASS], r[ID]
+    if Earned(r) then class = 0 end
     local util = Has(flags, F.UTILITY) and N(r, V3) or 0
     if class == 2 or (class == 4 and util == 0) then return nil end -- gear: only gadgets (Parachute Cloak)
     local name = ns.ItemMeta(id)
     -- only what can be bought, or what the class makes itself (poisons)
-    if not name or not (ns.IsTradable(id) or SelfMade(id, r) or BoundEnchant(r)) then return nil end
+    if not name or not (ns.IsTradable(id) or SelfMade(id, r) or BoundEnchant(r) or Earned(r)) then return nil end
     -- test items, and conjured ones (mages make them; no auction house)
     if name:find("%f[%w]Test%f[%W]") or name:find("^Conjured ") then return nil end
     -- explosives and runes by their shared cooldown (the client's category)
@@ -363,7 +398,9 @@ local function Classify(r)
         local kind = Has(flags, F.ENCHANT) and "ep" or "et"
         return kind .. ":" .. slots .. ":" .. N(r, V2) .. ":" .. tail, "enh", group, stat
     end
-    local sub = r[SUB]
+    local sub = SubOf(r)
+    -- food with a proc that stacks with Well Fed (Dragonbreath Chili)
+    if sub == 5 and Has(flags, F.PROC) and not Has(flags, F.BUFF) then return "pf", "procfood", "food" end
     -- utility: potions, elixirs... by kind; gadgets and the rest together
     local utilKey = util > 0 and ("u:" .. ((class == 0 and UTIL_NOUN[sub]) and sub or "i") .. ":" .. util)
     if class ~= 0 then
@@ -422,6 +459,7 @@ local function Label(fam)
         return (B:Name(fam.members[1]):gsub("^Enchant ", ""))
     end
     if fam.kind == "use" then return USE_LABEL[fam.key] or fam.key end
+    if fam.kind == "procfood" then return "Fire breath food" end
     if fam.kind == "restore" then return RESTORE[fam.sub][fam.hm] end
     if fam.kind == "util" then
         return UtilText(fam.util) .. " " .. ((fam.cls == 0 and UTIL_NOUN[fam.sub]) or "items")
@@ -460,14 +498,14 @@ function Bo:Families()
             end
         end
         local entries = key and { { key, stat } } or {}
-        for _, s in ipairs(extra) do entries[#entries + 1] = { "b:" .. r[SUB] .. ":" .. s, s, true } end
+        for _, s in ipairs(extra) do entries[#entries + 1] = { "b:" .. SubOf(r) .. ":" .. s, s, true } end
         for n, entry in ipairs(entries) do
             key, stat = entry[1], entry[2]
             local fam = byKey[key]
             if not fam then
                 fam = {
                     key = key, kind = kind, group = group, stat = stat, hm = hm, members = {}, strength = {},
-                    sub = r[SUB], slots = kind == "util" and 0 or N(r, V1), weapons = kind == "enh" and N(r, V2) or 0,
+                    sub = SubOf(r), slots = kind == "util" and 0 or N(r, V1), weapons = kind == "enh" and N(r, V2) or 0,
                     util = kind == "util" and N(r, V3) or nil, cls = r[CLASS],
                 }
                 fam.ranged = Has(fam.slots, 4096) and not Has(fam.slots, 512) and not Has(fam.slots, 1024)
@@ -593,6 +631,7 @@ local function Relevant(fam, cls)
     if fam.kind == "util" then return true end -- everyone falls, swims and gets poisoned
     if fam.kind == "use" then return fam.key ~= "r:mana" or MANA_USER[cls] or false end
     if fam.kind == "restore" then return fam.hm ~= 2 or MANA_USER[cls] or false end
+    if fam.kind == "procfood" then return (CLASS_STATS[cls] or {})[200] or false end -- melee hits
     if not WeaponsOK(fam, cls) then return false end
     local stats = CLASS_STATS[cls] or {}
     local stat = fam.stat
@@ -624,6 +663,7 @@ local function ProfLevel(r)
 end
 
 local function LevelOK(r, ctx)
+    if BoundEnchant(r) then return BoundLevel(r) <= ctx.level end
     if r.spell then return B.SkillReq(r) <= SkillCap(ctx.level) end
     if ctx.p.anySkill and ProfLevel(r) > ctx.level then return false end
     return N(r, REQ) <= ctx.level
@@ -632,6 +672,7 @@ Bo.LevelOK = LevelOK
 
 -- The level a member becomes usable at
 local function UnlockLevel(r)
+    if BoundEnchant(r) then return BoundLevel(r) end
     if r.spell then return math.ceil(B.SkillReq(r) / 5) end
     return math.max(N(r, REQ), ProfLevel(r))
 end
@@ -784,6 +825,7 @@ AddEx("flask",   "Flask", "pick one", "one at a time")
 AddEx("elixir",  "Elixirs", "these stack", "different ones stack")
 AddEx("scroll",  "Scrolls", "these stack", "different ones stack")
 AddEx("food",    "Well Fed food", "pick one", "one at a time")
+AddEx("extrafood", "Extra food buff", "stacks", "on top of Well Fed")
 AddEx("potion",  "Potions", "pick one", "shared cooldown")
 AddEx("upotion", "Utility potions", "potion cooldown", "share the cooldown with the potions above")
 AddEx("rune",    "Runes and Thistle Tea", "own cooldown", "own cooldown, apart from the potions")
@@ -801,6 +843,7 @@ local UTIL_EX = { [1] = "upotion", [3] = "flask", [5] = "food" } -- speed food i
 -- The groups a family belongs to (armor kits: chest, hands, legs and feet)
 local function ExGroups(fam)
     if fam.kind == "use" then return { fam.ex } end
+    if fam.kind == "procfood" then return { "extrafood" } end
     if fam.kind == "buff" then return { BUFF_EX[fam.sub] or "other" } end
     if fam.kind == "restore" then return { RESTORE_EX[fam.sub] or "other" } end
     if fam.kind == "util" then return { (fam.cls == 0 and UTIL_EX[fam.sub]) or "util" } end
@@ -855,7 +898,7 @@ local VIEWS = {
     { key = "armor",   label = "Armor enchants" },   -- every slot group
     { key = "elixir",  label = "Elixirs and flasks", groups = { "flask", "elixir" } },
     { key = "scroll",  label = "Scrolls",            groups = { "scroll" } },
-    { key = "food",    label = "Food",               groups = { "food", "eat" } },
+    { key = "food",    label = "Food",               groups = { "food", "extrafood", "eat" } },
     { key = "potion",  label = "Potions",            groups = { "potion", "upotion", "rune" } },
     { key = "explosive", label = "Explosives",       groups = { "explosive" } },
     { key = "utility", label = "Utility",            groups = { "util" } },
@@ -949,6 +992,10 @@ end
 
 local function CostText(r, long)
     if BoundEnchant(r) then return BoundText(r, long) end
+    if Earned(r) then
+        local qs = ns.RewardQuests and ns.RewardQuests(r[ID]) or {}
+        return #qs > 0 and "|cffffd100quest|r" or "|cffffd100farm|r"
+    end
     local c, complete = Bo:Cost(r)
     if r.spell then return "|cff8c8c8cmats|r " .. ShortCoin(c, c and not complete) end
     return ShortCoin(c)
@@ -982,8 +1029,51 @@ local function DrawView(ui, ctx, view, y)
         local s = ui:AcquireSection(g.ex.label .. " (" .. #rows .. ")"
             .. (g.ex.long ~= "" and ("  |cff8c8c8c" .. g.ex.long .. "|r") or ""), y)
         local cy = TOP
-        for _, pk in ipairs(rows) do
+        -- slot enchants: the bought and made ones first, then the quest ones
+        -- grouped by where they come from (librams, Zandalar Tribe...)
+        local ordered, srcOf = rows, {}
+        if g.ex.bit and ns.RewardSource then
+            local plain, bySrc, srcOrder = {}, {}, {}
+            for _, pk in ipairs(rows) do
+                local src = BoundEnchant(pk.best) and ns.RewardSource(pk.best[ID])
+                if src then
+                    srcOf[pk] = src
+                    if not bySrc[src.key] then bySrc[src.key] = {}; srcOrder[#srcOrder + 1] = src.key end
+                    table.insert(bySrc[src.key], pk)
+                else
+                    plain[#plain + 1] = pk
+                end
+            end
+            if #srcOrder > 0 then
+                ordered = plain
+                for _, k in ipairs(srcOrder) do
+                    for _, pk in ipairs(bySrc[k]) do ordered[#ordered + 1] = pk end
+                end
+            end
+        end
+        local lastKey
+        local function SubHead(text)
+            local h = s:Text("GameFontNormalSmall")
+            h:SetPoint("TOPLEFT", 10, -cy)
+            h:SetWidth(CW - 20)
+            h:SetJustifyH("LEFT")
+            h:SetWordWrap(false)
+            h:SetText(text)
+            cy = cy + 18
+        end
+        for i, pk in ipairs(ordered) do
             local fam, best = pk.fam, pk.best
+            local src = srcOf[pk]
+            if next(srcOf) then
+                local key = src and src.key or ""
+                if key ~= lastKey then
+                    if i > 1 then cy = cy + 4 end
+                    SubHead(src and ("|cffffd100From " .. src.title .. "|r"
+                            .. (src.where and ("  |cff8c8c8c" .. src.where .. "|r") or ""))
+                        or "|cffffd100Bought or made|r")
+                    lastKey = key
+                end
+            end
             local b = s:Slot(34)
             b:SetPoint("TOPLEFT", 10, -cy)
             SetRecordSlot(b, best, fam.label)
@@ -1017,8 +1107,9 @@ local function DrawView(ui, ctx, view, y)
             line:SetWidth(textW)
             line:SetWordWrap(false)
             local eff = Effect(best, fam)
-            line:SetText(NameText(best) .. (eff ~= "" and ("  |cff8c8c8c" .. eff .. "|r") or "")
-                .. "  " .. CostText(best, true))
+            local cost = src and (src.needs and ("|cff8c8c8cbring|r " .. src.needs) or ("|cffffd100quest:|r " .. src.quest.name))
+                or CostText(best, true)
+            line:SetText(NameText(best) .. (eff ~= "" and ("  |cff8c8c8c" .. eff .. "|r") or "") .. "  " .. cost)
             cy = cy + 48
         end
         y = UI.Finish(s, cy - 4, y)

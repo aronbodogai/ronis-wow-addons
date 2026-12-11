@@ -2,6 +2,38 @@
 
 ## v0.9.0
 
+- **Alt-click quest links in chat**: Questie rewrites quest links in chat
+  (the ones with the level in front, like "[[58] Of Lost Honor]"), and
+  Alt-click ignored those. They now open the quest page, and item and quest
+  links are also caught from the chat window itself.
+- **Rewards of WoW Forever's new quests** now show where they come from.
+  QuestieDB knows these quests but does not link their reward items, so
+  items like the Power Recycler (from "Rubble Rummage" in Mount Hyjal)
+  had no source at all. A list of the rewards of every quest Wowhead marks
+  as new on WoW Forever (765 items) now fills the gap on item pages, in
+  Boosts and on quest pages.
+- **Stat weights from Wowhead**: the spec dropdown on the Boosts page now
+  lists Wowhead's WoW Forever stat-weight presets for your class (Fury
+  DPS, Threat Tank, Mitigation Tank, Combat, Daggers, Feral Tank...),
+  and your set, plan and camp score buffs with those weights instead of
+  our own hand-made ones. Fury warriors now value Strength twice as much
+  as Agility. Paladins also get a Protection Tank spec, which uses the
+  warrior Threat Tank weights because Wowhead has no paladin tank preset.
+  A few stats the presets leave out keep small values of our own: weapon
+  damage from stones and oils, haste (as much as crit), mana per 5 sec.
+  for casters and hunters, and a little Stamina and armor.
+- **Farmed buffs** join the elixirs: Juju Power, Juju Might and the other
+  Jujus, the Blasted Lands buffs (R.O.I.D.S., Ground Scorpok Assay...) and
+  Spirit of Zanza. They are bound, so they show "farm" (or "quest")
+  instead of a price, and the plan picks them at Max and Luxury only.
+- **Dragonbreath Chili** shows in Food as an "Extra food buff" that stacks
+  on top of Well Fed, for classes that fight in melee.
+- **Haste** is read from the client data: Arcanum of Rapidity and Iron
+  Counterweight now count their attack speed.
+- The "PTR Only" test items are gone from the item data: the 180
+  "Enchant ..." scrolls (item IDs 273xxx) that showed as the best enchant
+  with no price, and a few others. Enchants now show the enchanting
+  formula and what its materials cost.
 - **Regeneration elixirs** in Boosts: Troll's Blood Elixirs now count as
   health per 5 sec. and Mageblood and Elixir of Wicked Regeneration as mana
   per 5 sec. (the item data read their hour-long regeneration as a heal).
@@ -15,7 +47,11 @@
   Arcanum of Focus and Rapidity, the Zandalar idols and signets and the
   Naxxramas Scourge enchants, labelled like the formulas ("Head, Legs -
   Stamina"). They are bound, so instead of a price they name the quest
-  that gives them. They stay out of the bought plan.
+  that gives them. In Armor enchants they are grouped under where they
+  come from ("From Mathredis Firestar", "From Zandalar Tribe, Revered"),
+  each with what the quest wants you to bring. **Your plan** suggests them for head, shoulders and
+  legs at every spending level (they cost no gold), from the level their
+  quest needs.
 - The window title shows the addon version beside the name, small and grey
   ("dev" for a copy that was not packaged).
 - The Bags page lists **Bigger bags from quests**: bind-on-pickup bags

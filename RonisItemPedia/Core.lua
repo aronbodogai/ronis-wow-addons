@@ -337,19 +337,35 @@ local function InstallHooks()
         end)
     end
 
-    -- Item links in chat
-    hooksecurefunc("SetItemRef", function(link, text, button)
+    -- Item and quest links in chat. Questie rewrites quest links as
+    -- "questie:<id>:<sender>", so both kinds are read. The click is caught
+    -- in two places (SetItemRef and the chat frames' own click script)
+    -- because newer clients may not route every chat click through the
+    -- global SetItemRef; the second catch of the same click is ignored.
+    local lastLink, lastAt
+    local function OnChatLink(link, text, button)
         if not IsAltKeyDown() or button ~= "LeftButton" or type(link) ~= "string" then return end
-        local quest = tonumber(link:match("^quest:(%d+)"))
-        if quest then
-            if ItemRefTooltip then ItemRefTooltip:Hide() end
-            ns.TryOpenQuest(quest)
-            return
-        end
-        if not link:find("^item:") then return end
+        local quest = tonumber(link:match("^quest:(%d+)") or link:match("^questie:(%d+)"))
+        local item = link:find("^item:")
+        if not quest and not item then return end
+        if lastLink == link and lastAt and GetTime() - lastAt < 0.3 then return end
+        lastLink, lastAt = link, GetTime()
         if ItemRefTooltip then ItemRefTooltip:Hide() end
-        ns.TryOpen((type(text) == "string" and text:find("|Hitem:")) and text or link)
-    end)
+        if quest then
+            ns.TryOpenQuest(quest)
+        else
+            ns.TryOpen((type(text) == "string" and text:find("|Hitem:")) and text or link)
+        end
+    end
+    if SetItemRef then hooksecurefunc("SetItemRef", OnChatLink) end
+    for i = 1, (NUM_CHAT_WINDOWS or 10) do
+        local cf = _G["ChatFrame" .. i]
+        if cf and cf.HookScript then
+            cf:HookScript("OnHyperlinkClick", function(_, link, text, button)
+                OnChatLink(link, text, button)
+            end)
+        end
+    end
 end
 
 local f = CreateFrame("Frame")

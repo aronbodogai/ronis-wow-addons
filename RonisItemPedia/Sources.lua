@@ -26,6 +26,24 @@ local function List(v)
     return type(v) == "table" and v or {}
 end
 
+-- Quests that reward an item: QuestieDB's list plus the WoW Forever quests
+-- it does not link yet (Data/QuestRewards.lua)
+local function RewardQuestIDs(itemID)
+    local own = List(Get("ItemDB", itemID, "questRewards"))
+    local extra = ns.QUEST_REWARDS and ns.QUEST_REWARDS[itemID]
+    if not extra then return own end
+    local out, seen = {}, {}
+    for _, list in ipairs({ own, extra }) do
+        for _, q in ipairs(list) do
+            if not seen[q] then
+                seen[q] = true
+                out[#out + 1] = q
+            end
+        end
+    end
+    return out
+end
+
 -- Questie modules (only present when Questie itself is loaded)
 local modules = {}
 local function Module(name)
@@ -414,7 +432,7 @@ end
 function ns.RewardQuests(itemID)
     local out = {}
     if not ns.HasQuestieDB() then return out end
-    for _, q in ipairs(List(Get("ItemDB", itemID, "questRewards"))) do
+    for _, q in ipairs(RewardQuestIDs(itemID)) do
         if AvailableToPlayer(q) then
             local row = QuestRow(q, nil)
             if row then out[#out + 1] = row end
@@ -426,6 +444,56 @@ function ns.RewardQuests(itemID)
         return a.quest < b.quest
     end)
     return out
+end
+
+-- Faction names for the client that has not met the faction yet
+local FACTION_NAME = { [270] = "Zandalar Tribe", [529] = "Argent Dawn", [609] = "Cenarion Circle",
+    [910] = "Brood of Nozdormu", [749] = "Hydraxian Waterlords", [59] = "Thorium Brotherhood" }
+local STANDING = { { 42000, "Exalted" }, { 21000, "Revered" }, { 9000, "Honored" }, { 3000, "Friendly" } }
+
+function ns.FactionName(faction)
+    if C_Reputation and C_Reputation.GetFactionDataByID then
+        local ok, data = pcall(C_Reputation.GetFactionDataByID, faction)
+        if ok and type(data) == "table" and type(data.name) == "string" then return data.name end
+    end
+    return FACTION_NAME[faction] or ("Faction " .. faction)
+end
+
+-- Where a quest reward comes from, to group rewards by it:
+-- { key, title ("Zandalar Tribe, Revered"), where ("Mathredis Firestar,
+--   Burning Steppes"), needs ("Libram of Voracity"), quest = questRow }.
+-- Rewards with the same faction (or else the same quest giver) share a key.
+-- nil when no quest gives the item.
+function ns.RewardSource(itemID)
+    local q = ns.RewardQuests(itemID)[1]
+    if not q then return nil end
+    local src = { quest = q }
+    local rep = List(Get("QuestDB", q.quest, "requiredMinRep"))
+    local faction, value = rep[1], rep[2]
+    if type(faction) == "number" then
+        local standing
+        for _, s in ipairs(STANDING) do
+            if type(value) == "number" and value >= s[1] then standing = s[2]; break end
+        end
+        src.key = "rep:" .. faction
+        src.title = ns.FactionName(faction) .. (standing and (", " .. standing) or "")
+    end
+    local giver = q.kind == "npc" and q.pinName or nil
+    local where = {}
+    if giver then where[#where + 1] = giver end
+    if q.zone then where[#where + 1] = q.zone end
+    src.where = #where > 0 and table.concat(where, ", ") or nil
+    src.key = src.key or (q.kind and q.id and (q.kind .. ":" .. q.id)) or ("quest:" .. q.quest)
+    src.title = src.title or src.where or q.name
+    if src.title == src.where then src.where = nil end
+    -- what to bring: the first item the quest asks for (a libram, an idol)
+    local obj = Get("QuestDB", q.quest, "objectives")
+    for _, o in ipairs(List(obj and obj[3])) do
+        local id = type(o) == "table" and o[1]
+        local name = type(id) == "number" and (ns.QuestieItemName(id) or ns.ItemMeta(id))
+        if name then src.needs = name; break end
+    end
+    return src
 end
 
 local function SortQuests(rows)
@@ -653,7 +721,7 @@ function ns.GetSources(itemID)
     out.vendorsTotal = Trim(out.vendors)
 
     -- quest rewards: located at the quest giver, like quests that need the item
-    for _, q in ipairs(List(Get("ItemDB", itemID, "questRewards"))) do
+    for _, q in ipairs(RewardQuestIDs(itemID)) do
         if AvailableToPlayer(q) then
             local row = QuestRow(q, player)
             if row then out.quests[#out.quests + 1] = row end
@@ -773,7 +841,7 @@ function ns.LearnSources(recipe)
             e.vendor, e.vendorsTotal = vendors[1], #vendors
             e.dropsTotal = #List(Get("ItemDB", item, "npcDrops")) + #List(Get("ItemDB", item, "objectDrops"))
             local quests = {}
-            for _, q in ipairs(List(Get("ItemDB", item, "questRewards"))) do
+            for _, q in ipairs(RewardQuestIDs(item)) do
                 if AvailableToPlayer(q) then
                     local row = QuestRow(q, player)
                     if row then quests[#quests + 1] = row end
@@ -963,7 +1031,7 @@ function ns.StartLootScan()
             for _, npc in ipairs(by) do Add(drops, npc, item) end
             if #by > 0 then counts[item] = #by end
             for _, npc in ipairs(List(Get("ItemDB", item, "vendors"))) do Add(sold, npc, item) end
-            for _, q in ipairs(List(Get("ItemDB", item, "questRewards"))) do Add(rewards, q, item) end
+            for _, q in ipairs(RewardQuestIDs(item)) do Add(rewards, q, item) end
         end
         i = stop + 1
         if i > #ids then

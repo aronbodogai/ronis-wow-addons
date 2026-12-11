@@ -58,7 +58,7 @@ const groupBy = (rows, key) => {
 };
 
 // Same filter as gen_item_names.js: internal and placeholder items.
-const JUNK = /^(Monster - |OLD|TEST|Test |QA|DEPRECATED|Deprecated|zz|Unused|\[PH\])|\[PH\]|\bDEPRECATED\b|\(old\)|\(test\)/i;
+const JUNK = /^(Monster - |OLD|TEST|Test |QA|DEPRECATED|Deprecated|zz|Unused|\[PH\])|\[PH\]|\bDEPRECATED\b|\(old\)|\(test\)|\(PTR Only\)|\[DNT\]/i;
 
 // --- flags (keep in sync with Browse.lua) -----------------------------------
 const F = {
@@ -89,7 +89,7 @@ const ST = {
   MP5: 43, HP5: 46, BLOCK_VALUE: 48, ARMOR: 50, FIRE_RES: 51, FROST_RES: 52, HOLY_RES: 53,
   SHADOW_RES: 54, NATURE_RES: 55, ARCANE_RES: 56, WEAPON_SKILL: 37,
   HOLY_DMG: 84, FIRE_DMG: 85, NATURE_DMG: 86, FROST_DMG: 87, SHADOW_DMG: 88, ARCANE_DMG: 89,
-  FISHING: 117, WEAPON_DMG: 200, RUN_SPEED: 201, FERAL_AP: 202,
+  HASTE: 36, FISHING: 117, WEAPON_DMG: 200, RUN_SPEED: 201, FERAL_AP: 202,
 };
 // spell school mask bit -> resistance / school damage stat
 const SCHOOL_RES = { 1: ST.ARMOR, 2: ST.HOLY_RES, 4: ST.FIRE_RES, 8: ST.NATURE_RES, 16: ST.FROST_RES, 32: ST.SHADOW_RES, 64: ST.ARCANE_RES };
@@ -229,10 +229,14 @@ function classifySpell(spellID, consumable, depth = 0, out = { stats: new Map(),
       }
       case 20: out.flags |= F.HEALS; break;
       case 161: addStat(out.stats, ST.HP5, pts); break; // health regen, in combat too (Troll's Blood)
+      // melee attack speed in percent (Arcanum of Rapidity, Juju Flurry); 140, the
+      // ranged twin that comes along, is left out so it is not counted twice
+      case 138: case 192: case 319: addStat(out.stats, ST.HASTE, pts); break;
       case 84: if (restores) out.flags |= F.HEALS; else addStat(out.stats, ST.HP5, pts); break;
       case 85: if (misc === 0) { if (restores) out.flags |= F.MANA; else addStat(out.stats, ST.MP5, pts); } break;
       case 23: case 42:
-        if (aura === 42 && !consumable) out.flags |= F.PROC;
+        // a proc: on gear, and on food that breathes fire (Dragonbreath Chili)
+        if (aura === 42 && (!consumable || useEffectOf(trigger).dmax > 0)) out.flags |= F.PROC;
         if (trigger && depth < 1 && consumable) classifySpell(trigger, consumable, depth + 1, out);
         break;
       case 227: // periodic trigger with value: food that gives Well Fed
@@ -431,10 +435,14 @@ function armorValue(sub, ilvl, quality, inv, extra) {
 
 // --- items ------------------------------------------------------------------
 const ALL_CLASSES = 0x5DF; // the nine classic classes (ids 1-9, 11)
+// ItemNameDescription "PTR Only": test copies (the 180 "Enchant ..." scrolls
+// of item IDs 273xxx) that no one can get on the live realms
+const PTR_ONLY = 14451;
 const records = [];
 for (const s of sparse) {
   const name = (s.Display_lang || "").trim();
   if (!name || JUNK.test(name)) continue;
+  if (num(s.ItemNameDescriptionID) === PTR_ONLY || /PTR Only/i.test(s.Description_lang || "")) continue;
   const id = num(s.ID);
   const it = items.get(id);
   if (!it) continue;
@@ -456,7 +464,8 @@ for (const s of sparse) {
   }
 
   // spells: use, equip, chance on hit, learn
-  const consumable = cls === 0;
+  // consumables, and quest items used as one (Juju Power, Juju Might)
+  const consumable = cls === 0 || cls === 12;
   let dur = 0;
   let use = null; // first Use: effect of consumables, trade goods and misc items
   for (const x of itemXEffect.get(id) || []) {

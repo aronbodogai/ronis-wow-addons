@@ -157,6 +157,8 @@ local ALLOWED = {
     LibStub = true, MinimapButtonFrame = true, TSM_API = true,
     bit = true, -- the client's Lua library, not an API function
 }
+ALLOWED.NUM_CHAT_WINDOWS = true -- chat frames: UI globals, not API functions
+for i = 1, 10 do ALLOWED["ChatFrame" .. i] = true end
 for q = 0, 7 do ALLOWED["ITEM_QUALITY" .. q .. "_DESC"] = true end
 if FOREVER_API then
     local bad, seenMock, missingReads = {}, {}, {}
