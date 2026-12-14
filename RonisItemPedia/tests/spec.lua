@@ -1165,6 +1165,22 @@ return function(T)
         text = SectionText(FindSection(S, "Required for quests"))
         T.ok(Line(text, "Under Way"):find("(completed)", 1, true), "redrawn after the turn-in")
     end)
+    T.test("required for quests: an item the quest hands you (Sealed Blood Container)", function()
+        local S = T.Login()
+        local quests = { [8922] = { name = "A Supernatural Device", questLevel = 60, sourceItemId = 21985 } }
+        S.env.ItemDB = { Get = function() return nil end }
+        S.env.QuestDB = {
+            Get = function(id, key) return quests[id] and quests[id][key] end,
+            GetAllIds = function() return { 8922 } end,
+        }
+        S.ns.StartQuestScan()
+        S.Advance(1)
+        S.Slash("/pedia", "")
+        S.ns.Open("item:21985")
+        S.Advance(1)
+        local sec = FindSection(S, "Required for quests")
+        T.ok(sec and SectionText(sec):find("A Supernatural Device", 1, true), "shows the quest it is for")
+    end)
 
     ---------------------------------------------------------------------------
     -- Quest pages, chains and the quest search
@@ -1343,6 +1359,68 @@ return function(T)
         S.Advance(1)
         S.env.SetItemRef("questie:306:Player-1-0001", "[[58] Of Lost Honor]", "LeftButton")
         T.eq(S.ns.UI.stack[S.ns.UI.pos], "quest:306", "Questie chat link opens it")
+    end)
+    T.test("faction pages: Alt-click a reputation row for the items it unlocks", function()
+        local S = T.Login()
+        S.env.IsAltKeyDown = function() return true end
+        S.env.C_Reputation = {
+            GetFactionDataByID = function(id)
+                if id == 529 then
+                    return { name = "Argent Dawn", reaction = 6, currentStanding = 14641,
+                        currentReactionThreshold = 9000, nextReactionThreshold = 21000 }
+                end
+            end,
+            GetFactionDataByIndex = function(i) if i == 2 then return { factionID = 529 } end end,
+        }
+        -- a newer client's row keeps the faction in its data
+        local row = { elementData = { factionID = 529 }, GetParent = function() end }
+        S.mouseFoci = { { GetParent = function() return row end } }
+        S.Fire("GLOBAL_MOUSE_DOWN", "LeftButton")
+        S.Advance(1)
+        local UI = S.ns.UI
+        T.eq(UI.stack[UI.pos], "faction:529", "reputation row opens the faction")
+        T.eq(UI.hdrName._text, "Argent Dawn", "faction name")
+        T.ok(UI.hdrSub._text:find("Honored", 1, true) and UI.hdrSub._text:find("5641 / 12000", 1, true),
+            "your standing and progress")
+        local sec = FindSection(S, "Needs this reputation")
+        T.ok(sec, "items section")
+        local text = SectionText(sec)
+        T.ok(text:find("Revered", 1, true), "items grouped by standing")
+        T.ok(text:find("(you have it)", 1, true), "standings you have are marked")
+        -- trade factions: their vendors, listed by hand (Merchant's Favor goods need no standing)
+        local npcs = { [256389] = { name = "Tamelyn Aldridge" }, [256729] = { name = "Nina Surefire" } }
+        S.env.NpcDB = { Get = function(id, key) return npcs[id] and npcs[id][key] end }
+        S.env.ItemDB = { Get = function() return nil end }
+        S.ns.Open("faction:2586")
+        S.Advance(1)
+        local vend = FindSection(S, "Vendors")
+        T.ok(vend, "trade faction has a Vendors section")
+        local vt = SectionText(vend)
+        T.ok(vt:find("Tamelyn Aldridge", 1, true) and vt:find("Nina Surefire", 1, true), "its vendors are listed")
+        T.ok(vend.areas[1] and vend.areas[1]._shown, "vendor rows open the vendor's page")
+        -- and what they sell, once the items are read
+        local sold = { [2589] = { 256729 }, [2592] = { 256729 } }
+        S.env.ItemDB = {
+            Get = function(id, key) if key == "vendors" then return sold[id] end end,
+            GetAllIds = function() return { 2589, 2592 } end,
+        }
+        S.ns.Open("faction:529")
+        S.ns.Open("faction:2586")
+        S.Advance(1)
+        S.Advance(1)
+        local sale = FindSection(S, "For sale")
+        T.ok(sale and SectionText(sale):find("Nina Surefire", 1, true), "goods grouped by vendor")
+        T.ok(sale.title._text:find("(2)", 1, true), "both items for sale")
+        S.Advance(1)
+        -- an older client's row: the index in the list, by the bar's name
+        S.Advance(1)
+        S.ns.Open("item:2589")
+        S.Advance(1)
+        local bar = { index = 2, GetName = function() return "ReputationBar3" end, GetParent = function() end }
+        S.mouseFoci = { bar }
+        S.Fire("GLOBAL_MOUSE_DOWN", "LeftButton")
+        S.Advance(1)
+        T.eq(UI.stack[UI.pos], "faction:529", "old-style reputation bar opens it too")
     end)
     T.test("alt-click chat links through the chat frame's own click script", function()
         local chat = { _scripts = {} }
@@ -1613,6 +1691,34 @@ return function(T)
         by.areas[1]._scripts.OnClick(by.areas[1])
         S.Advance(1)
         T.eq(UI.stack[UI.pos], "npc:46", "row opens the creature page")
+
+        -- target-and-skull button on the Dropped by row
+        S.ns.Open("item:2589")
+        S.Advance(1)
+        by = FindSection(S, "Dropped by")
+        local tb = by.tbtns and by.tbtns[1]
+        T.ok(tb and tb._shown, "creature row has a target button")
+        tb._scripts.OnEnter(tb)
+        local o = S.env.RonisItemPediaTargetButton
+        T.ok(o and o._shown, "secure button moves over it")
+        local name = tb.row.name
+        T.eq(o:GetAttribute("macrotext"), "/cleartarget\n/targetexact " .. name .. "\n/tm [exists] 8"
+            .. "\n/run RonisItemPedia_TargetMissing(\"" .. name .. "\")", "macro targets and marks")
+        -- nothing targeted: says so; a hidden (secret) answer: stays quiet
+        local said = {}
+        S.env.print = function(...) said[#said + 1] = table.concat({ ... }, " ") end
+        S.units.target = nil
+        S.env.RonisItemPedia_TargetMissing(name)
+        T.ok(said[1] and said[1]:find("not close enough", 1, true), "says when not found")
+        S.units.target = { name = name }
+        S.env.RonisItemPedia_TargetMissing(name)
+        T.eq(#said, 1, "quiet when found")
+        -- in combat the secure button is not moved
+        o:Hide()
+        S.inCombat = true
+        tb._scripts.OnEnter(tb)
+        T.ok(not o._shown, "not moved in combat")
+        S.inCombat = false
     end)
     T.test("creature pages: objective of quests, quest items, own and common loot", function()
         local S = T.Login()
@@ -1659,6 +1765,39 @@ return function(T)
         for _, b in ipairs(drops.slots) do if b._shown then tips[b.link] = b.extra or "" end end
         T.ok(tips["item:730"]:find("For Eyes Wanted", 1, true), "quest item says its quest")
         T.ok(tips["item:2589"]:find("Dropped by 31 creatures", 1, true), "common loot says how many drop it")
+    end)
+    T.test("quest pages: how many items to bring", function()
+        local S = T.Login()
+        S.env.ItemDB = { Get = function() return nil end }
+        local quests = {
+            [801] = { name = "Cloth Run", questLevel = 5, objectives = { nil, nil, { { 2589 } } } },
+            [802] = { name = "Said in Text", questLevel = 5, objectives = { nil, nil, { { 2589 } } },
+                objectivesText = { "Bring 12 Linen Cloth to me." } },
+        }
+        S.env.QuestDB = { Get = function(id, key) return quests[id] and quests[id][key] end }
+        local onQuest = { [801] = true }
+        S.env.C_QuestLog.IsOnQuest = function(q) return onQuest[q] or false end
+        S.env.C_QuestLog.GetQuestObjectives = function(q)
+            if q == 801 then return { { type = "item", text = "Linen Cloth: 3/10", numRequired = 10, numFulfilled = 3 } } end
+        end
+        local function BringCount()
+            local sec = FindSection(S, "Objectives")
+            for _, b in ipairs(sec.slots) do
+                if b._shown and b.link == "item:2589" then return b.count._text end
+            end
+        end
+        S.Slash("/pedia", "")
+        S.ns.Open("quest:801")
+        S.Advance(1)
+        T.eq(BringCount(), "3/10", "taken quest: have / need from the quest log")
+        -- turned in: the number seen in the log is kept
+        onQuest[801] = nil
+        S.ns.Open("quest:802")
+        S.Advance(1)
+        T.eq(BringCount(), "12", "number from the objective text")
+        S.ns.Open("quest:801")
+        S.Advance(1)
+        T.eq(BringCount(), "10", "number remembered from the quest log")
     end)
     T.test("quest pages: rewards before the objectives", function()
         local S = T.Login()

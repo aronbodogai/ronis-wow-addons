@@ -164,7 +164,7 @@ if FOREVER_API then
     local bad, seenMock, missingReads = {}, {}, {}
     Summarize()
     for fn in pairs(usedFns) do
-        if not FOREVER_API[fn] and not seenMock[fn] then
+        if not FOREVER_API[fn] and not seenMock[fn] and not fn:match("^RonisItemPedia") then
             seenMock[fn] = true
             bad[#bad + 1] = "mock defines " .. fn .. ", which the Forever client does not have"
         end

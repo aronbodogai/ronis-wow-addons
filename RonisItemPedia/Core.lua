@@ -54,7 +54,7 @@ function ns.Normalize(ref)
     if type(ref) == "number" then return "item:" .. ref end
     if type(ref) ~= "string" then return nil end
     if ref:find("|Hitem:") or ref:find("^item:") or ref:find("^spell:%d+$") or ref:find("^quest:%d+$")
-        or ref:find("^npc:%d+$") or ref:find("^boosts:%a*$") or ref == "quests:" then return ref end
+        or ref:find("^npc:%d+$") or ref:find("^faction:%d+$") or ref:find("^boosts:%a*$") or ref == "quests:" then return ref end
     local n = tonumber(ref)
     if n then return "item:" .. n end
     local _, link = ns.GetItemInfo(ref) -- by name; only works for cached items
@@ -75,6 +75,8 @@ function ns.LinkKey(link)
     if quest then return "q" .. quest end
     local npc = type(link) == "string" and link:match("^npc:(%d+)")
     if npc then return "n" .. npc end
+    local faction = type(link) == "string" and link:match("^faction:(%d+)")
+    if faction then return "f" .. faction end
     return ns.ItemID(link)
 end
 
@@ -102,6 +104,7 @@ local DEFAULTS = {
     pos = nil,
     browse = {},    -- item browser filters (Browse.lua)
     boosts = {},    -- Boosts tab slot filter (Boosts.lua)
+    questCounts = {}, -- [questID] = { [itemName] = how many to bring }, seen in the quest log
 }
 
 local function InitDB()
@@ -318,6 +321,40 @@ end
 
 local hiddenSaid -- when we last said a creature is hidden
 
+-- A row of the Reputation window: newer clients keep the faction in the
+-- row's data, older ones only the faction's index in the list.
+local function FactionOfFrame(f)
+    for _ = 1, 4 do
+        if type(f) ~= "table" then return nil end
+        local d = rawget(f, "elementData") or (f.GetElementData and select(2, pcall(f.GetElementData, f)))
+        if type(d) == "table" and type(d.factionID) == "number" and d.factionID > 0 then return d.factionID end
+        if type(rawget(f, "factionID")) == "number" and f.factionID > 0 then return f.factionID end
+        local idx = rawget(f, "factionIndex")
+        local okN, name = pcall(function() return f.GetName and f:GetName() end)
+        if not idx and okN and type(name) == "string" and name:find("^ReputationBar%d+$") then
+            idx = rawget(f, "index") or (f.GetID and f:GetID())
+        end
+        if type(idx) == "number" and C_Reputation and C_Reputation.GetFactionDataByIndex then
+            local ok, data = pcall(C_Reputation.GetFactionDataByIndex, idx)
+            if ok and type(data) == "table" and type(data.factionID) == "number" and data.factionID > 0 then
+                return data.factionID
+            end
+        elseif type(idx) == "number" and GetFactionInfo then
+            local id = select(14, GetFactionInfo(idx))
+            if type(id) == "number" and id > 0 then return id end
+        end
+        f = f.GetParent and f:GetParent()
+    end
+end
+
+function ns.FactionUnderMouse()
+    local foci = GetMouseFoci and GetMouseFoci()
+    for _, f in ipairs(type(foci) == "table" and foci or {}) do
+        local id = FactionOfFrame(f)
+        if id then return id end
+    end
+end
+
 function ns.QuestUnderMouse()
     local foci = GetMouseFoci and GetMouseFoci()
     for _, f in ipairs(type(foci) == "table" and foci or {}) do
@@ -391,6 +428,12 @@ f:SetScript("OnEvent", function(_, event, arg1)
                 ns.TryOpen(link)
                 return
             end
+        end
+        -- a faction in the Reputation window: the items its standing unlocks
+        local faction = ns.FactionUnderMouse()
+        if faction then
+            ns.Open("faction:" .. faction)
+            return
         end
         -- no item: a quest log row or a line of Questie's tracker
         local quest = ns.QuestUnderMouse()

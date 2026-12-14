@@ -224,6 +224,7 @@ function ns.StartQuestScan()
                 if type(o) == "table" then add(o[1], q) end
             end
             for _, item in ipairs(List(Get("QuestDB", q, "requiredSourceItems"))) do add(item, q) end
+            add(Get("QuestDB", q, "sourceItemId"), q) -- the quest hands it to you
             for _, o in ipairs(List(obj and obj[1])) do
                 if type(o) == "table" then Add(kills, o[1], q) end
             end
@@ -459,6 +460,41 @@ function ns.FactionName(faction)
     return FACTION_NAME[faction] or ("Faction " .. faction)
 end
 
+-- Vendors of a faction. Most of what the WoW Forever trade factions sell
+-- costs Merchant's Favor and needs no standing, so the game data does not
+-- tie those vendors to the faction: they are listed here by hand (from
+-- QuestieDB; each Horde vendor sells the same goods as its Alliance twin).
+-- Vendors of items that need a standing with the faction are added from
+-- the item data.
+local FACTION_VENDORS = {
+    -- Azeroth Commerce Authority, Three Corners (Redridge Mountains)
+    [2586] = { 256389, 256729, 256730, 256731, 256732, 256733, 256734, 256735, 256736 },
+    -- Durotar Supply and Logistics (the Barrens)
+    [2587] = { 256384, 248196, 248197, 248198, 248199, 248200, 248201, 248202, 256400 },
+}
+
+function ns.FactionVendors(faction)
+    local seen, rows = {}, {}
+    local px, py, pinst = PlayerWorldPos()
+    local player = px and { px, py, pinst } or nil
+    local function Add(npc)
+        if type(npc) ~= "number" or seen[npc] then return end
+        seen[npc] = true
+        local row = NpcRow(npc, nil, player)
+        if row then rows[#rows + 1] = row end
+    end
+    for _, npc in ipairs(FACTION_VENDORS[faction] or {}) do Add(npc) end
+    if ns.HasQuestieDB() and ns.FactionItems then
+        for _, list in pairs(ns.FactionItems(faction)) do
+            for _, item in ipairs(list) do
+                for _, npc in ipairs(List(Get("ItemDB", item, "vendors"))) do Add(npc) end
+            end
+        end
+    end
+    SortRows(rows)
+    return rows
+end
+
 -- Where a quest reward comes from, to group rewards by it:
 -- { key, title ("Zandalar Tribe, Revered"), where ("Mathredis Firestar,
 --   Burning Steppes"), needs ("Libram of Voracity"), quest = questRow }.
@@ -522,6 +558,50 @@ end
 
 local MAX_ZONE_QUESTS = 60
 
+-- How many of each item a quest wants: { [itemID] = { need, have } }.
+-- QuestieDB has the items but not the numbers. The quest log has them while
+-- the quest is taken (and they are kept for later); otherwise the objective
+-- text often says "Bring 10 Minion's Scourgestones".
+function ns.QuestItemCounts(q, items, text)
+    local out = {}
+    if #items == 0 then return out end
+    local function NameOf(id) return ns.ItemMeta(id) or Get("ItemDB", id, "name") end
+    local saved = ns.db and ns.db.questCounts
+    local CQ = C_QuestLog
+    local inLog = CQ and CQ.IsOnQuest and select(2, pcall(CQ.IsOnQuest, q)) == true
+    if inLog and CQ.GetQuestObjectives then
+        local ok, objs = pcall(CQ.GetQuestObjectives, q)
+        for _, o in ipairs(ok and type(objs) == "table" and objs or {}) do
+            if type(o) == "table" and o.type == "item" and type(o.text) == "string"
+                and type(o.numRequired) == "number" and o.numRequired > 0 then
+                for _, id in ipairs(items) do
+                    local name = NameOf(id)
+                    if name and o.text:find(name, 1, true) then
+                        out[id] = { o.numRequired, o.numFulfilled }
+                        if saved then
+                            saved[q] = saved[q] or {}
+                            saved[q][name] = o.numRequired
+                        end
+                    end
+                end
+            end
+        end
+    end
+    local all = table.concat(text or {}, "\n")
+    for _, id in ipairs(items) do
+        local name = NameOf(id)
+        if not out[id] and name then
+            local need = saved and saved[q] and saved[q][name]
+            if not need then
+                local plain = name:gsub("(%W)", "%%%1")
+                need = tonumber(all:match("(%d+) " .. plain))
+            end
+            if need and need > 0 then out[id] = { need } end
+        end
+    end
+    return out
+end
+
 -- Everything the quest page shows. Nil when Questie doesn't know the quest.
 function ns.QuestPage(q)
     if not Get("QuestDB", q, "name") then return nil end
@@ -554,6 +634,7 @@ function ns.QuestPage(q)
     local obj = List(Get("QuestDB", q, "objectives"))
     for _, o in ipairs(List(obj[3])) do AddItem(List(o)[1]) end
     for _, id in ipairs(List(Get("QuestDB", q, "requiredSourceItems"))) do AddItem(id) end
+    p.counts = ns.QuestItemCounts(q, p.items, p.text)
     local source = Get("QuestDB", q, "sourceItemId")
     if type(source) == "number" and source > 0 then p.sourceItem = source end
     for _, o in ipairs(List(obj[1])) do
@@ -683,7 +764,7 @@ function ns.GetSources(itemID)
 
     for _, npc in ipairs(List(Get("ItemDB", itemID, "npcDrops"))) do
         local row = NpcRow(npc, itemID, player)
-        if row then out.drops[#out.drops + 1] = row end
+        if row then row.drops = true; out.drops[#out.drops + 1] = row end
     end
     SortRows(out.drops)
     out.dropsTotal = Trim(out.drops)
@@ -1041,6 +1122,32 @@ function ns.StartLootScan()
             if ns.UI and ns.UI.OnDataChanged then ns.UI:OnDataChanged(true) end
         end
     end)
+end
+
+-- What a faction's vendors sell: { { vendorRow, { itemID, ... } }, ... },
+-- or nil while the item scan (StartLootScan) is still running.
+function ns.FactionGoods(faction)
+    if not soldByNpc then
+        ns.StartLootScan()
+        return nil
+    end
+    local out = {}
+    for _, row in ipairs(ns.FactionVendors(faction)) do
+        local list = soldByNpc[row.id]
+        row.title = row.title or Get("NpcDB", row.id, "subName")
+        if list and #list > 0 then
+            local items = {}
+            for k, id in ipairs(list) do items[k] = id end
+            table.sort(items, function(x, y)
+                local nx, qx = ns.ItemMeta(x)
+                local ny, qy = ns.ItemMeta(y)
+                if (qx or 0) ~= (qy or 0) then return (qx or 0) > (qy or 0) end
+                return (nx or "~") < (ny or "~")
+            end)
+            out[#out + 1] = { row, items }
+        end
+    end
+    return out
 end
 
 -- Best first: known drop chance, then quality, then name.

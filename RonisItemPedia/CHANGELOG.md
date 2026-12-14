@@ -2,6 +2,24 @@
 
 ## v0.9.0
 
+- **How many to bring** on quest pages: the items under Objectives show the
+  number the quest wants ("3/10" while you have the quest). QuestieDB has
+  no numbers, so they come from your quest log, are remembered after the
+  quest is turned in, or are read from the quest text.
+- **Faction pages**: Alt + Left-Click a faction in the Reputation window to
+  see every item that needs a standing with it, grouped from Exalted down,
+  with your own standing and progress at the top. Standings you already
+  have are marked. A Vendors section lists who sells for the faction; for
+  the trade factions (Azeroth Commerce Authority, Durotar Supply and
+  Logistics) that is the whole camp, since their recipes and mount cost
+  Merchant's Favor and need no standing. "For sale" below shows every
+  item those vendors sell, grouped by vendor.
+- **Items a quest hands you** (like the Sealed Blood Container from "A
+  Supernatural Device") now list that quest under "Required for quests".
+- **Target and mark** button on "Dropped by" rows: the skull icon targets
+  the nearest creature of that name and puts a skull on it, so you can
+  find the mob you farm. It works out of combat, when the creature is close
+  enough to see.
 - **Alt-click quest links in chat**: Questie rewrites quest links in chat
   (the ones with the level in front, like "[[58] Of Lost Honor]"), and
   Alt-click ignored those. They now open the quest page, and item and quest
