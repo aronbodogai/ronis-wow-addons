@@ -1,6 +1,6 @@
 ## Interface: 16001
 ## Title: |cffff8c1aRoni's|r ItemPedia
-## Notes: Alt + Left-Click any item to open a Factoriopedia-style item window.
+## Notes: Alt + Left-Click any item, quest or creature to open a Factoriopedia-style item window.
 ## Author: Roni
 ## Version: @project-version@
 ## X-Curse-Project-ID: 1804431
@@ -14,6 +14,8 @@ Data\Recipes.lua
 Data\ClassSpells.lua
 Data\ItemNames.lua
 Data\ItemBrowse.lua
+Data\StatWeights.lua
+Data\QuestRewards.lua
 Core.lua
 Sources.lua
 UI.lua

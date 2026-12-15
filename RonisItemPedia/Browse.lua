@@ -289,6 +289,28 @@ function B:Load()
     self.records = recs
 end
 
+-- Items that need a standing with a faction: { [standing] = { itemID, ... } }
+-- with standing as in the item data (4 Friendly ... 7 Exalted), built once.
+local byFaction
+function ns.FactionItems(faction)
+    if not byFaction then
+        B:Load()
+        byFaction = {}
+        for _, r in ipairs(B.records or {}) do
+            local q = r[REQUIRES]
+            local f = type(q) == "table" and not r.spell and q[5] or 0
+            if f > 0 then
+                local t = byFaction[f]
+                if not t then t = {}; byFaction[f] = t end
+                local st = q[6] or 0
+                t[st] = t[st] or {}
+                table.insert(t[st], r[ID])
+            end
+        end
+    end
+    return byFaction[faction] or {}
+end
+
 function B:Name(r)
     local n = self.names[r]
     if not n then
@@ -1344,3 +1366,4 @@ B.FIELD = {
 }
 B.Usable, B.ReadPlayer, B.SkillReq = Usable, ReadPlayer, SkillReq
 B.WEAPON_OK, B.ARMOR_OK, B.ENCHANT_SLOTS = WEAPON_OK, ARMOR_OK, ENCHANT_SLOTS
+B.PROF_LINES = PROF_LINES

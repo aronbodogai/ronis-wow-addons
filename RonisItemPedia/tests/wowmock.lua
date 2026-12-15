@@ -161,6 +161,7 @@ function mock.NewSession(opts)
     function Region:GetWidth() return self._w or 0 end
     function Region:GetHeight() return self._h or 0 end
     function Region:GetLeft() return S.left or 600 end
+    function Region:GetTop() return S.top or 400 end
     function Region:GetParent() return self._parent end
     function Region:GetName() return self._name end
     function Region:SetAlpha(a) self._alpha = a end
@@ -205,6 +206,8 @@ function mock.NewSession(opts)
     function FrameMethods:GetFrameLevel() return self._level or 1 end
     function FrameMethods:GetCenter() return 0, 0 end
     function FrameMethods:GetEffectiveScale() return 1 end
+    function FrameMethods:SetAttribute(k, v) self._attrs = self._attrs or {}; self._attrs[k] = v end
+    function FrameMethods:GetAttribute(k) return self._attrs and self._attrs[k] end
     function FrameMethods:EnableMouseWheel() end
     function FrameMethods:StartMoving() end
     function FrameMethods:StopMovingOrSizing() end
@@ -288,7 +291,7 @@ function mock.NewSession(opts)
     local KNOWN_TEMPLATES = {
         BackdropTemplate = true, UIPanelButtonTemplate = true, UICheckButtonTemplate = true,
         InputBoxTemplate = true, UIPanelScrollFrameTemplate = true, UIPanelCloseButton = true,
-        GameTooltipTemplate = true,
+        GameTooltipTemplate = true, SecureActionButtonTemplate = true,
     }
 
     function env.CreateFrame(kind, name, parent, template)
@@ -328,6 +331,7 @@ function mock.NewSession(opts)
     end
 
     env.UIParent = env.CreateFrame("Frame", "UIParent")
+    env.WorldFrame = env.CreateFrame("Frame", "WorldFrame")
     env.UISpecialFrames = {}
     env.Minimap = env.CreateFrame("Frame", "Minimap", env.UIParent)
     env.GetCursorPosition = function() return 0, 0 end
@@ -335,7 +339,12 @@ function mock.NewSession(opts)
     env.GameTooltip:Hide()
     env.GameTooltip_Hide = function() env.GameTooltip:Hide() end
     S.addonFolders = { RonisItemPedia = true }
-    env.C_AddOns = { DoesAddOnExist = function(name) return S.addonFolders[name] or false end }
+    env.C_AddOns = {
+        DoesAddOnExist = function(name) return S.addonFolders[name] or false end,
+        GetAddOnMetadata = function(name, key)
+            if name == "RonisItemPedia" and key == "Version" then return S.addonVersion or "@project-version@" end
+        end,
+    }
     env.SlashCmdList = {}
     env.hooksecurefunc = function(a, b, c)
         local tbl, name, fn = env, a, b
@@ -366,9 +375,23 @@ function mock.NewSession(opts)
     env.UnitClass = function() return class:sub(1, 1) .. class:sub(2):lower(), class, CLASS_IDS[class] end
     env.UnitRace = function() return "Human", "Human", opts.race or 1 end
     env.UnitLevel = function() return opts.level or 40 end
-    env.UnitName = function() return "Tester", "Mock" end
+    env.UnitName = function(u)
+        if u and u ~= "player" and S.units[u] then return S.units[u].name end
+        return "Tester", "Mock"
+    end
+    env.GetRaidTargetIndex = function(u) return S.units[u] and S.units[u].mark end
+    env.SetRaidTarget = function(u, i) if S.units[u] then S.units[u].mark = i end end
     env.GetRealmName = function() return "Mock" end
     env.UnitFactionGroup = function() return "Alliance", "Alliance" end
+    -- other units: S.units[unit] = { guid = "Creature-0-1-2-3-<npcID>-<spawn>", player = bool }
+    S.units = {}
+    env.UnitExists = function(u) return S.units[u] ~= nil end
+    env.UnitGUID = function(u) return S.units[u] and S.units[u].guid end
+    env.UnitIsPlayer = function(u) return S.units[u] and S.units[u].player or false end
+    env.UnitCreatureID = function(u) return S.units[u] and S.units[u].creatureID end
+    -- a value the client hides from addons: indexing it errors like the real one
+    S.SECRET = setmetatable({}, { __index = function() error("attempt to index a secret string value") end })
+    env.issecretvalue = function(v) return v == S.SECRET end
     local profs = opts.profs or {}
     env.GetProfessions = function()
         return profs[1] and 1 or nil, profs[2] and 2 or nil, nil, nil, nil, nil

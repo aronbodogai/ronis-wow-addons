@@ -167,6 +167,37 @@ local function BySize(list, base, anyBond)
     return out
 end
 
+-- Bigger bags a quest gives (bind on pickup, so never on sale) whose quest
+-- you can still do at your level: { { r, quests = { questRow } } },
+-- biggest first. A bag you carry or whose quest you turned in is left out:
+-- these bags are unique.
+local function QuestBags(ctx, plan)
+    if not ns.RewardQuests then return {} end
+    local owned = {}
+    for _, b in ipairs(plan.own) do
+        if b.id then owned[b.id] = true end
+    end
+    local out = {}
+    for _, r in ipairs(Candidates(ctx, "bag")) do
+        if Slots(r) > plan.base and not owned[r[ID]] and not ns.IsTradable(r[ID]) then
+            local open, done = {}, false
+            for _, q in ipairs(ns.RewardQuests(r[ID])) do
+                if ctx.own and q.status == "done" then
+                    done = true
+                elseif (tonumber(q.reqLevel) or 0) <= ctx.level then
+                    open[#open + 1] = q
+                end
+            end
+            if not done and #open > 0 then out[#out + 1] = { r = r, quests = open } end
+        end
+    end
+    table.sort(out, function(a, b)
+        if Slots(a.r) ~= Slots(b.r) then return Slots(a.r) > Slots(b.r) end
+        return a.r[ID] < b.r[ID]
+    end)
+    return out
+end
+
 local function HasSkill(p, lines)
     for _, l in ipairs(lines) do
         if (p.skills[l] or 0) > 0 then return l end
@@ -191,7 +222,8 @@ local function SpecialFor(sp, ctx, ammo)
 end
 
 -- Everything the page shows:
--- { own = { ... }, total, base, bigger = { r }, special = { { sp, why, have, rows } } }
+-- { own = { ... }, total, base, bigger = { r }, quest = { { r, quests } },
+--   special = { { sp, why, have, rows } } }
 function Bo:BagPlan(ctx)
     local plan = { own = {}, total = 0, special = {} }
     local base
@@ -209,6 +241,7 @@ function Bo:BagPlan(ctx)
     plan.base = base or 0
     plan.bigger = BySize(Candidates(ctx, "bag"), plan.base)
     while #plan.bigger > MAX_BIGGER do table.remove(plan.bigger) end
+    plan.quest = QuestBags(ctx, plan)
     local ammo = ctx.own and AmmoKind() or nil
     local reagentSlot = false
     for _, b in ipairs(plan.own) do
@@ -243,6 +276,9 @@ function Bo:BagRow(ctx)
     local n, icon = 0, nil
     for _, r in ipairs(plan.bigger) do
         if wordMatch or Matches(text, r) then n = n + 1; icon = icon or r end
+    end
+    for _, e in ipairs(plan.quest) do
+        if wordMatch or Matches(text, e.r) then n = n + 1; icon = icon or e.r end
     end
     for _, e in ipairs(plan.special) do
         for _, r in ipairs(e.rows) do
@@ -385,6 +421,52 @@ local function DrawBigger(ui, ctx, plan, y)
     return UI.Finish(s, cy, y)
 end
 
+local function QuestLevelText(q)
+    local lv = tonumber(q.level)
+    local req = tonumber(q.reqLevel)
+    if lv and req and req ~= lv then return "level " .. lv .. ", needs " .. req end
+    if lv or req then return "level " .. (lv or req) end
+    return ""
+end
+
+-- Bigger bags from quests: one row per bag, then a line per quest that
+-- gives it (click to open the quest).
+local function DrawQuest(ui, ctx, plan, y)
+    local TOP = UI.SECTION_TOP
+    local list = {}
+    for _, e in ipairs(plan.quest) do
+        if Matches(ctx.text, e.r) or ("bags"):find(ctx.text, 1, true) or ("quest"):find(ctx.text, 1, true) then
+            list[#list + 1] = e
+        end
+    end
+    if #list == 0 then return y end
+    local s = ui:AcquireSection("Bigger bags from quests  |cff8c8c8cbind on pickup, one of each|r", y)
+    local cy = TOP
+    for _, e in ipairs(list) do
+        local r = e.r
+        local extra = Slots(r) - plan.base
+        cy = Row(s, cy, r, Bo.NameText(r),
+            Slots(r) .. " slots" .. (ctx.own and ("  |cff40ff40+" .. extra .. "|r") or ""),
+            "|cffffd100quest reward|r")
+        for _, q in ipairs(e.quests) do
+            local t = s:Text("GameFontHighlightSmall")
+            t:SetPoint("TOPLEFT", 52, -cy + 4)
+            t:SetWidth(UI.CW - 52 - 12)
+            t:SetWordWrap(false)
+            local status = q.status == "active" and "  |cff40c0ffin your quest log|r"
+                or q.status == "ready" and "  |cff40ff40ready to turn in|r" or ""
+            local where = q.zone and ("  |cff8c8c8c" .. q.zone .. "|r") or ""
+            t:SetText("|cffffd100" .. q.name .. "|r  |cff8c8c8c" .. QuestLevelText(q) .. "|r" .. where .. status)
+            local a = s:LinkArea("quest:" .. q.quest, q)
+            a:SetPoint("TOPLEFT", 48, -cy + 6)
+            a:SetSize(UI.CW - 52 - 8, 16)
+            cy = cy + 16
+        end
+        cy = cy + 4
+    end
+    return UI.Finish(s, cy, y)
+end
+
 local function DrawSpecial(ui, ctx, e, y)
     local TOP = UI.SECTION_TOP
     local sp = e.sp
@@ -426,6 +508,7 @@ function Bo:DrawBags(ui, ctx, y)
     local plan = self:BagPlan(ctx)
     if ctx.own then y = DrawOwn(ui, plan, y) end
     y = DrawBigger(ui, ctx, plan, y)
+    y = DrawQuest(ui, ctx, plan, y)
     for _, e in ipairs(plan.special) do y = DrawSpecial(ui, ctx, e, y) end
     if not ctx.own then
         local s = ui:AcquireSection("Profession bags", y)
@@ -439,10 +522,11 @@ function Bo:DrawBags(ui, ctx, y)
     return y
 end
 
--- Equipping a bag redraws the page
+-- Equipping a bag or turning in a quest redraws the page
 local ev = CreateFrame("Frame")
 ev:RegisterEvent("BAG_CONTAINER_UPDATE")
 ev:RegisterEvent("PLAYER_EQUIPMENT_CHANGED")
+ev:RegisterEvent("QUEST_TURNED_IN")
 ev:SetScript("OnEvent", function()
     if UI.stack and UI.stack[UI.pos] == "boosts:bags" and UI.OnDataChanged then UI:OnDataChanged(true) end
 end)

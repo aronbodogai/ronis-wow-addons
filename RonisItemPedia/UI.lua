@@ -137,7 +137,8 @@ function Section:Reset()
     for _, x in ipairs(self.texs) do x:Hide() end
     for _, b in ipairs(self.btns) do b:Hide() end
     for _, a in ipairs(self.areas) do a:Hide() end
-    self.nt, self.ns, self.nx, self.nb, self.na = 0, 0, 0, 0, 0
+    for _, b in ipairs(self.tbtns or {}) do b:Hide() end
+    self.nt, self.ns, self.nx, self.nb, self.na, self.ntb = 0, 0, 0, 0, 0, 0
 end
 
 local QUEST_STATUS_TIP = {
@@ -147,6 +148,13 @@ local QUEST_STATUS_TIP = {
 local function LinkArea_OnEnter(self)
     local row = self.row
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+    if not row.quest then
+        GameTooltip:SetText(row.name or "Creature", 1, 1, 1)
+        if row.title then GameTooltip:AddLine("<" .. row.title .. ">", 0.8, 0.8, 0.8) end
+        GameTooltip:AddLine("Click to see what it drops and sells.", 0.6, 0.6, 0.6)
+        GameTooltip:Show()
+        return
+    end
     GameTooltip:SetText(row.name or "Quest", 1, 0.82, 0)
     if row.status then GameTooltip:AddLine(QUEST_STATUS_TIP[row.status], 0.8, 0.8, 0.8) end
     if row.chainLen then
@@ -210,6 +218,91 @@ function Section:MapButton(row)
         b:SetScript("OnLeave", GameTooltip_Hide)
         b:SetScript("OnClick", function(btn) ns.ShowOnMap(btn.row) end)
         self.btns[self.nb] = b
+    end
+    b.row = row
+    b:ClearAllPoints()
+    b:Show()
+    return b
+end
+
+---------------------------------------------------------------------------
+-- Target-and-mark button on creature rows.
+-- Targeting by name is protected, so the click itself goes to one secure
+-- macro button that sits on UIParent. It is moved over the row button the
+-- mouse is on, only out of combat; it is never anchored to our frames, so
+-- our window stays free to move and hide in combat.
+---------------------------------------------------------------------------
+local SKULL = 8
+local SKULL_ICON = "Interface\\TargetingFrame\\UI-RaidTargetingIcon_8"
+
+-- Called by the macro after it tried to target: only says when nothing was
+-- found. The name is not compared with the target's: in instances the game
+-- hides unit names from addons, so the macro marks with /tm instead.
+function RonisItemPedia_TargetMissing(name)
+    local ok, found = pcall(UnitExists, "target")
+    if ok and found == false then ns.Print(name .. " is not close enough to target.") end
+end
+
+local function TargetTip(owner, row)
+    GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
+    GameTooltip:SetText("Target and mark", 1, 1, 1)
+    GameTooltip:AddLine("Targets the nearest " .. row.name .. " and puts a skull on it.", 0.8, 0.8, 0.8, true)
+    GameTooltip:AddLine("Works out of combat, when it is close enough to see.", 0.6, 0.6, 0.6, true)
+    GameTooltip:Show()
+end
+
+local overlay
+local function Overlay()
+    if overlay or InCombatLockdown() then return overlay end
+    overlay = CreateFrame("Button", "RonisItemPediaTargetButton", UIParent, "SecureActionButtonTemplate")
+    overlay:SetFrameStrata("TOOLTIP")
+    overlay:RegisterForClicks("AnyUp", "AnyDown")
+    overlay:SetAttribute("type", "macro")
+    overlay:Hide()
+    overlay:SetScript("OnEnter", function(self) if self.row then TargetTip(self, self.row) end end)
+    overlay:SetScript("OnLeave", function(self)
+        GameTooltip_Hide()
+        if not InCombatLockdown() then self:Hide() end
+    end)
+    overlay:RegisterEvent("PLAYER_REGEN_DISABLED") -- still allowed here: hide before lockdown
+    overlay:SetScript("OnEvent", function(self) self:Hide() end)
+    return overlay
+end
+
+local function TargetButton_OnEnter(self)
+    TargetTip(self, self.row)
+    local o = Overlay()
+    if not o or InCombatLockdown() then return end
+    local scale = self:GetEffectiveScale() / UIParent:GetEffectiveScale()
+    o:ClearAllPoints()
+    o:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", self:GetLeft() * scale, self:GetTop() * scale)
+    o:SetSize(self:GetWidth() * scale, self:GetHeight() * scale)
+    o.row = self.row
+    -- clear first, so a creature that is not near leaves no target to mark
+    o:SetAttribute("macrotext", "/cleartarget\n/targetexact " .. self.row.name
+        .. "\n/tm [exists] " .. SKULL
+        .. "\n/run RonisItemPedia_TargetMissing(" .. string.format("%q", self.row.name) .. ")")
+    o:Show()
+end
+
+function Section:TargetButton(row)
+    self.ntb = (self.ntb or 0) + 1
+    self.tbtns = self.tbtns or {}
+    local b = self.tbtns[self.ntb]
+    if not b then
+        b = CreateFrame("Button", nil, self)
+        b:SetSize(18, 18)
+        b.icon = b:CreateTexture(nil, "ARTWORK")
+        b.icon:SetAllPoints()
+        b.icon:SetTexture(SKULL_ICON)
+        local hl = b:CreateTexture(nil, "HIGHLIGHT")
+        hl:SetAllPoints()
+        hl:SetColorTexture(1, 1, 1, 0.25)
+        b:SetScript("OnEnter", TargetButton_OnEnter)
+        b:SetScript("OnLeave", GameTooltip_Hide)
+        -- the secure overlay takes the click; this only runs in combat
+        b:SetScript("OnClick", function() ns.Print("can't target from here in combat.") end)
+        self.tbtns[self.ntb] = b
     end
     b.row = row
     b:ClearAllPoints()
@@ -553,8 +646,11 @@ local function DrawRow(s, text, row, cy, left)
     l:SetWordWrap(false)
     l:SetText(text)
     -- quest rows open the quest's own page
-    if row and row.quest and not row.current then
-        local a = s:LinkArea("quest:" .. row.quest, row)
+    -- creature rows open the creature's page (what it drops and sells)
+    local target = row and not row.current
+        and ((row.quest and ("quest:" .. row.quest)) or (row.kind == "npc" and row.id and ("npc:" .. row.id)))
+    if target then
+        local a = s:LinkArea(target, row)
         a:SetPoint("TOPLEFT", left - 4, -cy)
         a:SetSize(CW - 140 - left + 8, 18)
     end
@@ -564,6 +660,12 @@ local function DrawRow(s, text, row, cy, left)
         local b = s:MapButton(row)
         b:SetPoint("TOPRIGHT", -8, -cy)
         right = 32
+    end
+    -- creatures you fight: target and skull them (not vendors or quest givers)
+    if row and row.kind == "npc" and row.drops and row.name then
+        local t = s:TargetButton(row)
+        t:SetPoint("TOPRIGHT", -right + 2, -cy)
+        right = right + 22
     end
     local parts = {}
     if row and row.chance then parts[#parts + 1] = "|cffffd100" .. ChanceText(row.chance) .. "|r" end
@@ -936,6 +1038,11 @@ function UI:Create()
     local title = bar:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     title:SetPoint("LEFT", 6, 0)
     title:SetText(ns.TITLE)
+    -- the version beside it, small and grey
+    local version = bar:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    version:SetPoint("LEFT", title, "RIGHT", 6, 0)
+    version:SetText(ns.Version() or "")
+    self.version = version
 
     local close = CreateFrame("Button", nil, f, "UIPanelCloseButton")
     close:SetPoint("TOPRIGHT", -1, -1)
@@ -1352,6 +1459,20 @@ function UI:Render()
         self:RefreshList()
         return
     end
+    local faction = link:match("^faction:(%d+)")
+    if faction then
+        local ok, err = pcall(self.RenderFaction, self, tonumber(faction))
+        if not ok then print("|cffff8c1aRoni's ItemPedia|r: could not draw the faction page: " .. tostring(err)) end
+        self:RefreshList()
+        return
+    end
+    local npc = link:match("^npc:(%d+)")
+    if npc then
+        local ok, err = pcall(self.RenderNpc, self, tonumber(npc))
+        if not ok then print("|cffff8c1aRoni's ItemPedia|r: could not draw the creature page: " .. tostring(err)) end
+        self:RefreshList()
+        return
+    end
 
     local id = ns.ItemID(link)
     local info = { ns.GetItemInfo(link) }
@@ -1543,6 +1664,7 @@ function UI:RenderQuest(q)
     if p.chain then
         Draw(QuestRowsSection, "Quest chain", p.chain, StepText, nil)
     end
+    Draw(self.SectionQuestRewards, p)
     Draw(self.SectionQuestGoal, p)
     local ends = {}
     if p.giver then
@@ -1568,6 +1690,44 @@ function UI:RenderQuest(q)
     self.content:SetHeight(math.max(1, y))
 end
 
+-- Item rewards (all of them: Questie doesn't say which are a choice) and
+-- reputation.
+function UI:SectionQuestRewards(p, y)
+    local items = p.rewards or {}
+    if #items == 0 and #p.rep == 0 and not p.rewardsScanning then return y end
+    local s = self:AcquireSection("Rewards", y)
+    local cy, x = SECTION_TOP, 10
+    if p.rewardsScanning then
+        local t = s:Text("GameFontDisableSmall")
+        t:SetPoint("TOPLEFT", 10, -cy)
+        t:SetText("Reading the item database...")
+        cy = cy + 18
+    end
+    for _, id in ipairs(items) do
+        if x > CW - 46 then x = 10; cy = cy + 40 end
+        local b = s:Slot(36)
+        b:SetPoint("TOPLEFT", x, -cy)
+        ns.SetSlot(b, "item:" .. id)
+        if not ns.GetItemInfo("item:" .. id) then self.waitNames[id] = true end
+        x = x + 40
+    end
+    if #items > 0 then cy = cy + 40 end
+    if #items > 1 then
+        local t = s:Text("GameFontDisableSmall")
+        t:SetPoint("TOPLEFT", 10, -cy)
+        t:SetText("Questie lists every reward item; some quests let you pick one.")
+        cy = cy + 16
+    end
+    for _, r in ipairs(p.rep) do
+        local t = s:Text("GameFontHighlightSmall")
+        t:SetPoint("TOPLEFT", 10, -cy - 2)
+        local color = r.value > 0 and "|cff1eff00+" or "|cffff4040"
+        t:SetText(color .. r.value .. "|r  reputation with " .. r.name)
+        cy = cy + 18
+    end
+    return Finish(s, cy, y)
+end
+
 -- Objective text, the items to bring and the creatures and objects involved.
 function UI:SectionQuestGoal(p, y)
     if #p.text == 0 and #p.items == 0 and #p.mobs == 0 and #p.objects == 0 and not p.sourceItem
@@ -1583,7 +1743,7 @@ function UI:SectionQuestGoal(p, y)
         t:SetText(table.concat(p.text, "\n"))
         cy = cy + math.max(14, (t:GetStringHeight() or 14)) + 8
     end
-    local function Items(label, ids)
+    local function Items(label, ids, counts)
         if #ids == 0 then return end
         local t = s:Text("GameFontNormalSmall")
         t:SetPoint("TOPLEFT", 10, -cy - 10)
@@ -1592,13 +1752,17 @@ function UI:SectionQuestGoal(p, y)
         for _, id in ipairs(ids) do
             local b = s:Slot(30)
             b:SetPoint("TOPLEFT", x, -cy)
-            ns.SetSlot(b, "item:" .. id)
+            -- how many to bring: "10", or "3/10" while the quest is taken
+            local c = counts and counts[id]
+            local count = c and ((c[2] and (c[2] .. "/" .. c[1])) or tostring(c[1])) or nil
+            local tip = c and ("Bring " .. c[1] .. (c[2] and ("  (you have " .. c[2] .. ")") or "")) or nil
+            ns.SetSlot(b, "item:" .. id, count, tip)
             if not ns.GetItemInfo("item:" .. id) then self.waitNames[id] = true end
             x = x + 34
         end
         cy = cy + 36
     end
-    Items("Bring", p.items)
+    Items("Bring", p.items, p.counts)
     Items("You get", p.sourceItem and { p.sourceItem } or {})
     Items("Started by", p.startItem and { p.startItem } or {})
     for _, r in ipairs(p.mobs) do
@@ -1652,6 +1816,250 @@ function UI:RenderQuestList()
         y = Finish(s, SECTION_TOP + 16, y)
     end
     KeepQuestRows(self, rows)
+    self.content:SetHeight(math.max(1, y))
+end
+
+---------------------------------------------------------------------------
+-- Creature pages: "npc:<id>", from Alt + Left-Click on a creature in the
+-- world or on its unit frame, or a click on a creature row.
+---------------------------------------------------------------------------
+local NPC_ICON = "Interface\\Icons\\INV_Misc_Bone_HumanSkull_01"
+local NPC_FRIENDLY_ICON = "Interface\\Icons\\INV_Misc_Head_Human_01"
+
+-- One icon per item; drop chance (when Questie knows it) on the icon and
+-- what it is for in the tooltip. Returns the new cy.
+local function ItemGrid(self, s, entries, total, cy)
+    local x = 10
+    for _, e in ipairs(entries) do
+        if x > CW - 46 then x = 10; cy = cy + 40 end
+        local b = s:Slot(36)
+        b:SetPoint("TOPLEFT", x, -cy)
+        local chance = e.chance and ChanceText(e.chance)
+        local extra = {}
+        if chance then extra[#extra + 1] = "Drop chance " .. chance .. " (Questie)" end
+        if e.quests and #e.quests > 0 then extra[#extra + 1] = "For " .. table.concat(e.quests, ", ") end
+        if e.droppedBy and e.droppedBy > 1 then extra[#extra + 1] = "Dropped by " .. e.droppedBy .. " creatures" end
+        ns.SetSlot(b, "item:" .. e.id, chance, #extra > 0 and table.concat(extra, "\n") or nil)
+        if not ns.GetItemInfo("item:" .. e.id) then self.waitNames[e.id] = true end
+        x = x + 40
+    end
+    cy = cy + 40
+    if total > #entries then
+        local more = s:Text("GameFontDisableSmall")
+        more:SetPoint("TOPLEFT", 10, -cy)
+        more:SetText("...and " .. (total - #entries) .. " more")
+        cy = cy + 16
+    end
+    return cy
+end
+
+-- A section of item grids: groups = { { label, entries, total }, ... };
+-- groups with no items are left out, labels only when there is more than one.
+function UI:SectionItemGrid(title, groups, empty, y)
+    local total, shown = 0, {}
+    for _, g in ipairs(groups) do
+        if #g[2] > 0 then
+            total = total + g[3]
+            shown[#shown + 1] = g
+        end
+    end
+    local s = self:AcquireSection(title .. " (" .. total .. ")", y)
+    local cy = SECTION_TOP
+    if #shown == 0 then
+        local t = s:Text("GameFontDisableSmall")
+        t:SetPoint("TOPLEFT", 10, -cy)
+        t:SetWidth(CW - 20)
+        t:SetText(empty)
+        return Finish(s, cy + 16, y)
+    end
+    for k, g in ipairs(shown) do
+        if #groups > 1 and g[1] then
+            local t = s:Text("GameFontNormalSmall")
+            t:SetPoint("TOPLEFT", 10, -cy)
+            t:SetWidth(CW - 20)
+            t:SetText(g[1] .. "  |cff8c8c8c" .. g[3] .. "|r")
+            cy = cy + 16
+        end
+        cy = ItemGrid(self, s, g[2], g[3], cy)
+        if k < #shown then cy = cy + 4 end
+    end
+    return Finish(s, cy, y)
+end
+
+-- "Kill" or "Loot Fins" in front of a quest row on the creature page
+local function ObjectiveText(row)
+    local goal = {}
+    if row.kill then goal[#goal + 1] = "Kill" end
+    if row.loot and #row.loot > 0 then goal[#goal + 1] = "Loot " .. table.concat(row.loot, ", ") end
+    return "|cffff9060" .. table.concat(goal, " + ") .. ":|r  " .. QuestReqText(row)
+end
+
+---------------------------------------------------------------------------
+-- Faction pages: "faction:<id>", from Alt + Left-Click on a faction in the
+-- Reputation window. The items that need a standing with it, by standing.
+---------------------------------------------------------------------------
+local STANDING_NAME = { [0] = "Hated", "Hostile", "Unfriendly", "Neutral", "Friendly", "Honored", "Revered", "Exalted" }
+local FACTION_ICON = "Interface\\Icons\\INV_Scroll_03"
+
+function UI:RenderFaction(faction)
+    local hdr = self.hdrSlot
+    hdr.link, hdr.tipLink, hdr.extra = nil, nil, nil
+    hdr.count:SetText("")
+    SetBorder(hdr, nil, false)
+    hdr.icon:SetTexture(FACTION_ICON)
+    hdr:Show()
+    local name = ns.FactionName(faction)
+    hdr.label = name
+    self.hdrName:SetText(name)
+    self.hdrName:SetTextColor(1, 0.82, 0)
+
+    -- your standing: the item data counts 0 Hated ... 7 Exalted
+    local mine, into, size
+    local ok, d = pcall(C_Reputation.GetFactionDataByID, faction)
+    if ok and type(d) == "table" and type(d.reaction) == "number" then
+        mine = d.reaction - 1
+        if type(d.currentStanding) == "number" and type(d.currentReactionThreshold) == "number"
+            and type(d.nextReactionThreshold) == "number" then
+            into = d.currentStanding - d.currentReactionThreshold
+            size = d.nextReactionThreshold - d.currentReactionThreshold
+        end
+    end
+    if mine then
+        local sub = "You are " .. (STANDING_NAME[mine] or "?")
+        if into and size and size > 0 and mine < 7 then sub = sub .. string.format("  (%d / %d)", into, size) end
+        self.hdrSub:SetText(sub)
+    else
+        self.hdrSub:SetText("You have not met this faction yet")
+    end
+
+    local items = ns.FactionItems(faction)
+    local groups = {}
+    for st = 7, 0, -1 do
+        local list = items[st]
+        if list and #list > 0 then
+            local entries = {}
+            for _, id in ipairs(list) do entries[#entries + 1] = { id = id } end
+            local label = STANDING_NAME[st] or ("Standing " .. st)
+            if mine and mine >= st then
+                label = "|cff1eff00" .. label .. "|r  |cff8c8c8c(you have it)|r"
+            else
+                label = "|cffffd100" .. label .. "|r"
+            end
+            groups[#groups + 1] = { label, entries, #entries }
+        end
+    end
+    groups[#groups + 1] = { nil, {}, 0 } -- labels even when only one standing has items
+    local y = 0
+    local okD, res = pcall(self.SectionItemGrid, self, "Needs this reputation", groups,
+        "No item in the WoW Forever item data needs a standing with " .. name .. ".", y)
+    if okD and type(res) == "number" then y = res
+    elseif not okD then print("|cffff8c1aRoni's ItemPedia|r: could not draw faction " .. faction .. ": " .. tostring(res)) end
+    -- who sells for this faction: rows open the vendor's page with its goods
+    local okV, vendors = pcall(ns.FactionVendors, faction)
+    if okV and type(vendors) == "table" and #vendors > 0 then
+        local okS, res2 = pcall(self.SectionRows, self, "Vendors", vendors, #vendors, NpcText, y)
+        if okS and type(res2) == "number" then y = res2 end
+    end
+    -- everything those vendors sell, by vendor
+    local okG, goods = pcall(ns.FactionGoods, faction)
+    if okG and goods == nil and ns.HasQuestieDB() then
+        local s = self:AcquireSection("For sale", y)
+        local t = s:Text("GameFontDisableSmall")
+        t:SetPoint("TOPLEFT", 10, -SECTION_TOP)
+        t:SetText("Reading what the vendors sell...")
+        y = Finish(s, SECTION_TOP + 16, y)
+    elseif okG and type(goods) == "table" and #goods > 0 then
+        local groups = {}
+        for _, g in ipairs(goods) do
+            local entries = {}
+            for _, id in ipairs(g[2]) do entries[#entries + 1] = { id = id } end
+            local who = g[1].name .. (g[1].title and ("  |cff8c8c8c<" .. g[1].title .. ">|r") or "")
+            groups[#groups + 1] = { who, entries, #entries }
+        end
+        groups[#groups + 1] = { nil, {}, 0 } -- vendor names even with one vendor
+        local okI, res3 = pcall(self.SectionItemGrid, self, "For sale", groups, "", y)
+        if okI and type(res3) == "number" then y = res3 end
+    end
+    self.questRows = nil
+    self.content:SetHeight(math.max(1, y))
+end
+
+function UI:RenderNpc(npc)
+    local hdr = self.hdrSlot
+    hdr.link, hdr.tipLink, hdr.label, hdr.extra = nil, nil, nil, nil
+    hdr.count:SetText("")
+    SetBorder(hdr, nil, false)
+    hdr:Show()
+    self.hdrName:SetTextColor(1, 0.82, 0)
+    local p = ns.NpcPage and ns.NpcPage(npc)
+    if not p then
+        hdr.icon:SetTexture(NPC_ICON)
+        hdr.label = "Creature " .. npc
+        self.hdrName:SetText("Creature " .. npc)
+        self.hdrSub:SetText(ns.HasQuestieDB() and "Questie doesn't know this creature."
+            or "Creature pages need Questie.")
+        self.questRows = nil
+        self.content:SetHeight(1)
+        return
+    end
+    local row = p.row
+    hdr.icon:SetTexture(row.friendly and NPC_FRIENDLY_ICON or NPC_ICON)
+    hdr.label = row.name
+    self.hdrName:SetText(row.name)
+    if row.rank == "Boss" then self.hdrName:SetTextColor(1, 0.38, 0.25) end
+    local sub = {}
+    if p.title then sub[#sub + 1] = "<" .. p.title .. ">" end
+    if row.level then sub[#sub + 1] = "Level " .. row.level end
+    if row.rank then sub[#sub + 1] = row.rank end
+    if row.zone then sub[#sub + 1] = row.zone end
+    self.hdrSub:SetText(table.concat(sub, "  -  "))
+
+    local y = 0
+    local function Draw(fn, ...)
+        local n = select("#", ...)
+        local args = { ... }
+        args[n + 1] = y
+        local ok, res = pcall(fn, self, unpack(args, 1, n + 1))
+        if ok and type(res) == "number" then
+            y = res
+        elseif not ok then
+            print("|cffff8c1aRoni's ItemPedia|r: could not draw part of creature " .. npc .. ": " .. tostring(res))
+        end
+    end
+    if p.objective and #p.objective > 0 then
+        Draw(self.SectionRows, "Objective of", p.objective, nil, ObjectiveText)
+    elseif p.objectiveScanning then
+        local s = self:AcquireSection("Objective of", y)
+        local t = s:Text("GameFontDisableSmall")
+        t:SetPoint("TOPLEFT", 10, -SECTION_TOP)
+        t:SetText("Scanning the quest database...")
+        y = Finish(s, SECTION_TOP + 16, y)
+    end
+    if p.scanning then
+        local s = self:AcquireSection("Drops", y)
+        local t = s:Text("GameFontDisableSmall")
+        t:SetPoint("TOPLEFT", 10, -SECTION_TOP)
+        t:SetText("Reading the loot tables...")
+        y = Finish(s, SECTION_TOP + 16, y)
+    else
+        local d, n = p.drops, p.dropsTotal
+        local any = #d.quest + #d.own + #d.common > 0
+        if any or #p.sells == 0 then
+            Draw(self.SectionItemGrid, "Drops", {
+                { "Quest items", d.quest, n.quest },
+                { "Its own loot", d.own, n.own },
+                { "Common loot (dropped by many creatures)", d.common, n.common },
+            }, "Questie lists no drops for this creature.")
+        end
+        if #p.sells > 0 then
+            Draw(self.SectionItemGrid, "Sells", { { nil, p.sells, p.sellsTotal or #p.sells } }, "")
+        end
+    end
+    row.current = true -- no link to this same page
+    Draw(self.SectionRows, "Where", { row }, nil, NpcText)
+    Draw(QuestRowsSection, "Starts quests", p.starts, nil, nil)
+    Draw(QuestRowsSection, "Ends quests", p.ends, nil, nil)
+    KeepQuestRows(self, p.starts, p.ends, p.objective or {})
     self.content:SetHeight(math.max(1, y))
 end
 
