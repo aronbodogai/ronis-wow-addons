@@ -44,6 +44,11 @@
   Jujus, the Blasted Lands buffs (R.O.I.D.S., Ground Scorpok Assay...) and
   Spirit of Zanza. They are bound, so they show "farm" (or "quest")
   instead of a price, and the plan picks them at Max and Luxury only.
+- **Alcohol** has its own slot in Boosts: Rumsey Rum Light, Dark and Black
+  Label, Gordok Green Grog and Kreeg's Stout Beatdown. Their buffs stack
+  with Well Fed, but the rum was listed as Well Fed food, where stronger
+  Stamina food hid it, and the two ogre drinks were missing. Your set now
+  suggests a drink next to the food.
 - **Dragonbreath Chili** shows in Food as an "Extra food buff" that stacks
   on top of Well Fed, for classes that fight in melee.
 - **Haste** is read from the client data: Arcanum of Rapidity and Iron

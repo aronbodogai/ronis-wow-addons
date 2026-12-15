@@ -922,6 +922,26 @@ return function(T)
         T.ok(not InSet("budget", 12451) and not InSet("budget", 8410), "none at Budget")
     end)
 
+    T.test("boosts: alcohol is its own slot beside Well Fed food", function()
+        local S = T.Login({
+            class = "WARRIOR", level = 60,
+            globals = { Auctionator = (FakeAuctionator({ [21151] = 2991 })) },
+        })
+        local Bo = S.ns.Boosts
+        for _, id in ipairs({ 20709, 21114, 21151, 18269 }) do
+            local fam = Bo:FamilyOf("item:" .. id)
+            T.ok(fam and fam.label == "Stamina drinks", "drink " .. id)
+            T.eq(Bo.ExGroups(fam)[1], "drink")
+        end
+        T.eq(Bo:FamilyOf("item:18284").label, "Spirit drinks")
+        local ctx = Bo:Context("")
+        T.eq(Pick(Bo:Picks(ctx), "Stamina drinks").best[1], 21151, "Black Label is the strongest")
+        local slots = {}
+        for _, c in ipairs(Bo:BuildSet(ctx, "luxury").picks) do slots[c.slot] = c.r[1] end
+        T.eq(slots.drink, 21151, "in the set")
+        T.ok(slots.food and slots.food ~= 21151, "next to the food")
+    end)
+
     T.test("boosts: quest enchants grouped by where they come from", function()
         local S = T.Login({ class = "WARRIOR", level = 60 })
         local items = {

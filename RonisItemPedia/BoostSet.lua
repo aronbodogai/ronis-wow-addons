@@ -159,6 +159,7 @@ end
 -- Second value: where it comes from.
 function Bo:BuyCost(r)
     if r.spell then return nil end
+    if Bo.Earned(r) then return nil end -- the ogre drinks have a vendor, but only after a tribute run
     local ah = B.Price(r)
     local vendor = ns.HasVendor and ns.HasVendor(r[ID]) and ns.BuyPrice(r[ID])
     if vendor then
@@ -192,6 +193,7 @@ local function SetSlot(fam)
     local groups = Bo.ExGroups(fam)
     local g = groups[1]
     if fam.kind == "buff" and g == "food" then return "food" end
+    if fam.kind == "buff" and g == "drink" then return "drink" end
     if fam.kind == "enh" and g == "wtemp" and not fam.ranged then return "weapon" end
     if fam.kind == "buff" and (g == "elixir" or g == "scroll") and fam.stat then return "stat:" .. fam.stat end
     if fam.kind == "buff" and g == "flask" then return "flask" end
@@ -257,7 +259,7 @@ local function Choose(cands, tier, level)
     return best
 end
 
-local SLOT_ORDER = { food = 1, weapon = 2, flask = 4 }
+local SLOT_ORDER = { food = 1, drink = 1.5, weapon = 2, flask = 4 }
 
 -- { picks = { candidate... }, points, perHour, missing = n unpriced }
 function Bo:BuildSet(ctx, tier)
@@ -357,6 +359,7 @@ end
 ---------------------------------------------------------------------------
 local function SlotLabel(c)
     if c.slot == "food" then return "Food" end
+    if c.slot == "drink" then return "Drink" end
     if c.slot == "weapon" then return "Weapon" end
     if c.slot == "flask" then return "Flask" end
     return Bo.STAT_NAME[c.fam.stat] or "Elixir"

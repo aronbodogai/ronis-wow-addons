@@ -733,8 +733,13 @@ function ns.FindQuests(text, limit)
 end
 
 -- Does Questie know a vendor that sells the item?
+-- A vendor QuestieDB knows by name: Rumsey Rum Black Label lists one that
+-- is not in the game, and its price is not one you can pay.
 function ns.HasVendor(itemID)
-    return #List(Get("ItemDB", itemID, "vendors")) > 0
+    for _, npc in ipairs(List(Get("ItemDB", itemID, "vendors"))) do
+        if Get("NpcDB", npc, "name") then return true end
+    end
+    return false
 end
 
 function ns.QuestName(q)

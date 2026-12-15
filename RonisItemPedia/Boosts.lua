@@ -95,8 +95,9 @@ local GROUPS = {
 local GROUP_ORDER = {}
 for i, g in ipairs(GROUPS) do GROUP_ORDER[g.key] = i end
 
-local BUFF_GROUP = { [1] = "potion", [2] = "elixir", [3] = "elixir", [4] = "scroll", [5] = "food" }
-local BUFF_NOUN = { [1] = "potions", [2] = "elixirs", [3] = "flasks", [4] = "scrolls", [5] = "food" }
+local DRINK_SUB = 50 -- ours: alcohol with a buff, apart from the food subclass
+local BUFF_GROUP = { [1] = "potion", [2] = "elixir", [3] = "elixir", [4] = "scroll", [5] = "food", [DRINK_SUB] = "food" }
+local BUFF_NOUN = { [1] = "potions", [2] = "elixirs", [3] = "flasks", [4] = "scrolls", [5] = "food", [DRINK_SUB] = "drinks" }
 -- consumable subclass -> label by what it restores (1 health, 2 mana, 3 both)
 local RESTORE = {
     [1] = { "Healing potions", "Mana potions", "Rejuvenation potions" },
@@ -353,6 +354,13 @@ local EARNED = {
     [12451] = true, [12460] = true, [12458] = true, [12455] = true, [12457] = true, [12459] = true, -- Jujus
     [8410] = true, [8411] = true, [8412] = true, [8423] = true, [8424] = true, -- Blasted Lands
     [20079] = true, -- Spirit of Zanza
+    [18269] = true, [18284] = true, -- Gordok Green Grog, Kreeg's Stout Beatdown (Dire Maul tribute)
+}
+-- Alcohol: its buff is its own, not Well Fed, so it stacks with buff food
+local DRINK = {
+    [20709] = true, [21114] = true, [21151] = true, -- Rumsey Rum Light, Dark, Black Label
+    [18269] = true, [18284] = true, -- Gordok Green Grog, Kreeg's Stout Beatdown
+    [5265] = true, [5342] = true, -- Watered-down Beer, Raptor Punch
 }
 local function Earned(r)
     return not r.spell and EARNED[r[ID]] or false
@@ -361,6 +369,7 @@ Bo.Earned = Earned
 -- subclass a record is grouped by: farmed buffs stack like elixirs (one per
 -- stat in the set), so they join the elixirs
 local function SubOf(r)
+    if not r.spell and DRINK[r[ID]] then return DRINK_SUB end
     if Earned(r) then return 2 end
     return r[SUB]
 end
@@ -826,6 +835,7 @@ AddEx("elixir",  "Elixirs", "these stack", "different ones stack")
 AddEx("scroll",  "Scrolls", "these stack", "different ones stack")
 AddEx("food",    "Well Fed food", "pick one", "one at a time")
 AddEx("extrafood", "Extra food buff", "stacks", "on top of Well Fed")
+AddEx("drink",   "Alcohol", "pick one", "on top of Well Fed")
 AddEx("potion",  "Potions", "pick one", "shared cooldown")
 AddEx("upotion", "Utility potions", "potion cooldown", "share the cooldown with the potions above")
 AddEx("rune",    "Runes and Thistle Tea", "own cooldown", "own cooldown, apart from the potions")
@@ -836,7 +846,7 @@ AddEx("eat",     "Food and drink", "", "")
 AddEx("other",   "Other", "", "")
 Bo.EX = EX
 
-local BUFF_EX = { [1] = "potion", [2] = "elixir", [3] = "flask", [4] = "scroll", [5] = "food" }
+local BUFF_EX = { [1] = "potion", [2] = "elixir", [3] = "flask", [4] = "scroll", [5] = "food", [DRINK_SUB] = "drink" }
 local RESTORE_EX = { [1] = "potion", [5] = "eat", [7] = "bandage" }
 local UTIL_EX = { [1] = "upotion", [3] = "flask", [5] = "food" } -- speed food is a Well Fed
 
@@ -898,7 +908,7 @@ local VIEWS = {
     { key = "armor",   label = "Armor enchants" },   -- every slot group
     { key = "elixir",  label = "Elixirs and flasks", groups = { "flask", "elixir" } },
     { key = "scroll",  label = "Scrolls",            groups = { "scroll" } },
-    { key = "food",    label = "Food",               groups = { "food", "extrafood", "eat" } },
+    { key = "food",    label = "Food",               groups = { "food", "extrafood", "drink", "eat" } },
     { key = "potion",  label = "Potions",            groups = { "potion", "upotion", "rune" } },
     { key = "explosive", label = "Explosives",       groups = { "explosive" } },
     { key = "utility", label = "Utility",            groups = { "util" } },
